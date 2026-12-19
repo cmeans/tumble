@@ -17,7 +17,8 @@ for anything that shakes while it runs: washers, pumps, fans, compressors.
 
 ## Install
 
-1. Build the APK (below), or download one from the Releases page if there is one.
+1. Download the APK from the [latest release](https://github.com/cmeans/tumble/releases/latest),
+   or [build it](#build).
 2. Install it with `adb install`, or open it on the phone after allowing unknown
    sources.
 3. Open Tumble. It starts monitoring right away.

@@ -89,6 +89,8 @@ class HomeAssistant:
 
 @contextlib.contextmanager
 def home_assistant(units):
+    print("Starting Home Assistant. The first run downloads its image, about 2.6 GB on disk.",
+          flush=True)
     container = engine("create", "--publish", "127.0.0.1::8123", IMAGE).stdout.strip()
     try:
         # Copied in, not mounted: Home Assistant writes files that only root can delete.

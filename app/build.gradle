@@ -15,6 +15,7 @@ if (keystoreFile.exists()) {
 android {
     namespace = 'org.intfar.tumble'
     compileSdk = 36
+    enableKotlin = false // There is none here, so keep its library out of the app.
 
     defaultConfig {
         applicationId = 'org.intfar.tumble'
