@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
 HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = (
-    os.environ.get("CONTAINER_ENGINE") or shutil.which("docker") or shutil.which("podman")
+    os.environ.get("CONTAINER_ENGINE") or shutil.which("podman") or shutil.which("docker")
 )
 
 DONE = ["Dryer", "The dryer is done."]
@@ -33,9 +33,10 @@ HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."
 
 
 def engine(*arguments, check=True):
-    return subprocess.run(
-        [ENGINE, *arguments], check=check, text=True, capture_output=True
-    )
+    result = subprocess.run([ENGINE, *arguments], text=True, capture_output=True)
+    if check and result.returncode:
+        raise SystemExit(f"{ENGINE} {arguments[0]} failed:\n{result.stderr}")
+    return result
 
 
 class HomeAssistant:
@@ -84,23 +85,23 @@ class HomeAssistant:
 
 @contextlib.contextmanager
 def home_assistant(units):
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        config = pathlib.Path(folder) / "config"
-        shutil.copytree(HERE / "config", config)
-        shutil.copy(HERE.parent / "tumble.yaml", config)
-        (config / "secrets.yaml").write_text(
-            f"units: {units}\ntumble_webhook_id: test-webhook\n"
-        )
-        container = engine(
-            "run", "--detach", "--publish", "127.0.0.1::8123",
-            "--volume", f"{config}:/config:Z", IMAGE,
-        ).stdout.strip()
-        try:
-            running = HomeAssistant(container)
-            running.wait_until_ready()
-            yield running
-        finally:
-            engine("rm", "--force", container, check=False)
+    container = engine("create", "--publish", "127.0.0.1::8123", IMAGE).stdout.strip()
+    try:
+        # Copied in, not mounted: Home Assistant writes files that only root can delete.
+        with tempfile.TemporaryDirectory() as folder:
+            config = pathlib.Path(folder) / "config"
+            shutil.copytree(HERE / "config", config)
+            shutil.copy(HERE.parent / "tumble.yaml", config)
+            (config / "secrets.yaml").write_text(
+                f"units: {units}\ntumble_webhook_id: test-webhook\n"
+            )
+            engine("cp", f"{config}/.", f"{container}:/config")
+        engine("start", container)
+        running = HomeAssistant(container)
+        running.wait_until_ready()
+        yield running
+    finally:
+        engine("rm", "--force", "--volumes", container, check=False)
 
 
 def check(units):
