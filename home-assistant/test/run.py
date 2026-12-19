@@ -28,6 +28,10 @@ IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
 HERE = pathlib.Path(__file__).resolve().parent
 CHOSEN = os.environ.get("CONTAINER_ENGINE")
 ENGINE = shutil.which(CHOSEN) if CHOSEN else shutil.which("podman") or shutil.which("docker")
+# The ones that stop this script. Windows has no SIGHUP.
+SIGNALS = [
+    getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)
+]
 
 DONE = ["Dryer", "The dryer is done."]
 TEST = ["Tumble", "The test reached Home Assistant."]
@@ -38,18 +42,29 @@ PROBLEM = ["Test", "The sensor problem is on."]
 
 def stop_on_signals():
     """Makes Ctrl-C, SIGTERM and a closed terminal run the cleanup, once."""
-    names = ("SIGINT", "SIGTERM", "SIGHUP")  # Windows has no SIGHUP.
-    signals = [getattr(signal, name) for name in names if hasattr(signal, name)]
-    signals = [number for number in signals if signal.getsignal(number) != signal.SIG_IGN]
+    signals = [number for number in SIGNALS if signal.getsignal(number) != signal.SIG_IGN]
 
     def stop(number, _):
-        # Another one would interrupt the cleanup.
+        # Another one would interrupt the cleanup. Not SIG_IGN: Python complains if one is due.
         for each in signals:
-            signal.signal(each, signal.SIG_IGN)
+            signal.signal(each, lambda *_: None)
         raise SystemExit(128 + number)
 
     for number in signals:
         signal.signal(number, stop)
+
+
+@contextlib.contextmanager
+def signals_held():
+    """Makes a signal wait until this is over."""
+    if not hasattr(signal, "pthread_sigmask"):  # Windows
+        yield
+        return
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
 
 def engine(*arguments, check=True):
@@ -126,10 +141,13 @@ def remove(container):
 
 @contextlib.contextmanager
 def home_assistant(units):
-    # Named here, so it can be removed even if this is stopped while creating it.
+    if engine("image", "inspect", IMAGE, check=False).returncode:
+        engine("pull", IMAGE)
     container = f"tumble-test-{uuid.uuid4().hex[:12]}"
     try:
-        engine("create", "--name", container, "--publish", "127.0.0.1::8123", IMAGE)
+        # Docker finishes creating it even if the command is stopped, so don't stop it.
+        with signals_held():
+            engine("create", "--name", container, "--publish", "127.0.0.1::8123", IMAGE)
         # Copied in, not mounted: Home Assistant writes files that only root can delete.
         with tempfile.TemporaryDirectory() as folder:
             config = pathlib.Path(folder) / "config"
