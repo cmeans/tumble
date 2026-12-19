@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      # Gradle and the Android plugin often need each other's newer version.
+      gradle:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
