@@ -89,8 +89,6 @@ class HomeAssistant:
 
 @contextlib.contextmanager
 def home_assistant(units):
-    print("Starting Home Assistant. The first run downloads its image, about 2.6 GB on disk.",
-          flush=True)
     container = engine("create", "--publish", "127.0.0.1::8123", IMAGE).stdout.strip()
     try:
         # Copied in, not mounted: Home Assistant writes files that only root can delete.
@@ -153,5 +151,7 @@ def check(units):
 if __name__ == "__main__":
     if not ENGINE:
         raise SystemExit("This needs Docker or Podman.")
+    print("Starting Home Assistant. The first run downloads its image, about 2.6 GB on disk.",
+          flush=True)
     # Home Assistant converts temperatures, so an alert has to work in both.
     sys.exit(1 if sum(check(units) for units in ("us_customary", "metric")) else 0)
