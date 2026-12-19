@@ -1,0 +1,24 @@
+# The smallest Home Assistant that can run tumble.yaml. run.py fills in the units.
+homeassistant:
+  unit_system: !secret units
+  packages:
+    tumble: !include tumble.yaml
+http:
+webhook:
+logger:
+  default: warning
+notify:
+  - platform: capture
+    name: notify
+# The real alert for this waits 10 minutes, so check the sensor behind it instead.
+automation test:
+  - alias: "Test: sensor problem"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.tumble_sensor_problem
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          title: Test
+          message: The sensor problem is on.

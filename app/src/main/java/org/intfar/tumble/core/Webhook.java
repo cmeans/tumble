@@ -1,4 +1,4 @@
-package org.intfar.tumble;
+package org.intfar.tumble.core;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -9,22 +9,28 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import org.intfar.tumble.core.Outbox;
-import org.intfar.tumble.core.Text;
 
 /** Delivers messages to a webhook, retrying until they arrive. */
-final class Webhook {
+public final class Webhook {
     private static final int TIMEOUT_MS = 10_000;
 
-    private final Outbox outbox = new Outbox();
+    private final Outbox outbox;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> retry;
     private volatile String url = "";
     private volatile long lastSuccess;
     private volatile String lastError = "";
 
+    public Webhook() {
+        this(new Outbox());
+    }
+
+    Webhook(Outbox outbox) {
+        this.outbox = outbox;
+    }
+
     /** @param url where to send, or an empty string to hold messages until it's set */
-    void setUrl(String url) {
+    public void setUrl(String url) {
         if (!url.equals(this.url)) {
             this.url = url;
             lastError = "";
@@ -33,35 +39,35 @@ final class Webhook {
         }
     }
 
-    void sendEvent(String json) {
+    public void sendEvent(String json) {
         outbox.addEvent(json);
         deliverSoon();
     }
 
-    void sendCheckIn(String json) {
+    public void sendCheckIn(String json) {
         outbox.addCheckIn(json);
         deliverSoon();
     }
 
-    boolean isConfigured() {
+    public boolean isConfigured() {
         return !url.isEmpty();
     }
 
     /** When a message last arrived, or 0. */
-    long lastSuccess() {
+    public long lastSuccess() {
         return lastSuccess;
     }
 
     /** What went wrong with the latest attempt, or an empty string. */
-    String lastError() {
+    public String lastError() {
         return lastError;
     }
 
-    int waiting() {
+    public int waiting() {
         return outbox.size();
     }
 
-    void stop() {
+    public void stop() {
         worker.shutdownNow();
     }
 

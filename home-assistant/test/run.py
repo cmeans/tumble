@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Runs tumble.yaml in a real Home Assistant and checks which alerts it sends.
+
+Needs Docker or Podman, and nothing else:
+
+    python3 home-assistant/test/run.py
+
+Set CONTAINER_ENGINE to choose between them.
+"""
+
+import contextlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+# Dependabot doesn't update this one. Raise it by hand now and then.
+IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
+HERE = pathlib.Path(__file__).resolve().parent
+ENGINE = (
+    os.environ.get("CONTAINER_ENGINE") or shutil.which("podman") or shutil.which("docker")
+)
+
+DONE = ["Dryer", "The dryer is done."]
+TEST = ["Tumble", "The test reached Home Assistant."]
+HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."]
+# Sent by an automation in config/configuration.yaml, not by tumble.yaml.
+PROBLEM = ["Test", "The sensor problem is on."]
+
+
+def engine(*arguments, check=True):
+    result = subprocess.run([ENGINE, *arguments], text=True, capture_output=True)
+    if check and result.returncode:
+        raise SystemExit(f"{ENGINE} {arguments[0]} failed:\n{result.stderr}")
+    return result
+
+
+class HomeAssistant:
+    def __init__(self, container):
+        self.container = container
+        port = engine("port", container, "8123").stdout.split()[-1].rsplit(":", 1)[1]
+        self.url = f"http://127.0.0.1:{port}"
+
+    def log(self):
+        result = engine("logs", self.container)
+        return result.stdout + result.stderr
+
+    def wait_until_ready(self):
+        """Sends tests until one gets all the way through."""
+        for _ in range(60):
+            with contextlib.suppress(OSError):
+                self.send("test")
+            time.sleep(2)
+            if self.alerts():
+                time.sleep(2)
+                return
+        raise SystemExit("Home Assistant didn't start:\n" + self.log())
+
+    def send(self, event, state="idle", celsius=31, sensor_ok=True):
+        # Written by hand: keep it in step with TumbleService.message().
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        message = {
+            "event": event,
+            "time": now,
+            "device": "Dryer",
+            "state": state,
+            "state_since": now,
+            "level_mg": 8.4,
+            "sensor_ok": sensor_ok,
+            "battery": {"percent": 80, "temperature_c": celsius, "plugged_in": True},
+        }
+        request = urllib.request.Request(
+            f"{self.url}/api/webhook/test-webhook",
+            json.dumps(message).encode(),
+            {"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(request, timeout=10).close()
+
+    def alerts(self):
+        return [json.loads(found) for found in re.findall(r"NOTICE (\[.*?\])", self.log())]
+
+
+@contextlib.contextmanager
+def home_assistant(units):
+    container = engine("create", "--publish", "127.0.0.1::8123", IMAGE).stdout.strip()
+    try:
+        # Copied in, not mounted: Home Assistant writes files that only root can delete.
+        with tempfile.TemporaryDirectory() as folder:
+            config = pathlib.Path(folder) / "config"
+            shutil.copytree(HERE / "config", config)
+            shutil.copy(HERE.parent / "tumble.yaml", config)
+            (config / "secrets.yaml").write_text(
+                f"units: {units}\ntumble_webhook_id: test-webhook\n"
+            )
+            engine("cp", f"{config}/.", f"{container}:/config")
+        engine("start", container)
+        running = HomeAssistant(container)
+        running.wait_until_ready()
+        yield running
+    finally:
+        engine("rm", "--force", "--volumes", container, check=False)
+
+
+def check(units):
+    failures = 0
+    with home_assistant(units) as ha:
+
+        def expect(step, wanted, **message):
+            nonlocal failures
+            before = len(ha.alerts())
+            ha.send(**message)
+            deadline = time.monotonic() + 30
+            while len(ha.alerts()) - before < len(wanted) and time.monotonic() < deadline:
+                time.sleep(0.5)
+            # Long enough for an alert that shouldn't come.
+            time.sleep(3)
+            got = ha.alerts()[before:]
+            ok = got == wanted
+            failures += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} {units}: {step}" + ("" if ok else f": {got}"))
+
+        early = [alert for alert in ha.alerts() if alert != TEST]
+        if early:
+            failures += 1
+            print(f"FAIL {units}: the first message set off {early}")
+        expect("a normal check-in is quiet", [], event="check_in")
+        expect("a test sends one alert", [TEST], event="test")
+        expect("done without running first is quiet", [], event="check_in", state="done")
+        expect("starting is quiet", [], event="running", state="running")
+        expect("finishing sends one alert", [DONE], event="done", state="done")
+        expect("staying done is quiet", [], event="check_in", state="done")
+        expect("a warm battery is quiet", [], event="check_in", celsius=44)
+        expect("a hot battery sends one alert", [HOT], event="check_in", celsius=46)
+        expect("a battery that stays hot is quiet", [], event="check_in", celsius=47)
+        expect("a stopped motion sensor is a problem", [PROBLEM], event="check_in", sensor_ok=False)
+        expect("a working motion sensor is quiet", [], event="check_in")
+        errors = [line for line in ha.log().splitlines() if " ERROR " in line]
+        if errors:
+            failures += 1
+            print(f"FAIL {units}: Home Assistant logged errors", *errors, sep="\n  ")
+    return failures
+
+
+if __name__ == "__main__":
+    if not ENGINE:
+        raise SystemExit("This needs Docker or Podman.")
+    # Home Assistant converts temperatures, so an alert has to work in both.
+    sys.exit(1 if sum(check(units) for units in ("us_customary", "metric")) else 0)
