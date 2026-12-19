@@ -20,6 +20,10 @@ final class MdnsMessage {
     private static final int TTL_SECONDS = 120;
     private static final int LEGACY_TTL_SECONDS = 10;
     private static final int MAX_NAME_PARTS = 128;
+    /** DNS's own limits. */
+    private static final int MAX_LABEL_BYTES = 63;
+    private static final int MAX_NAME_BYTES = 255;
+    private static final int MAX_RECORDS = 500;
 
     /** Something another device wants to know. */
     static final class Question {
@@ -31,19 +35,16 @@ final class MdnsMessage {
             this.type = type;
         }
 
-        boolean isAbout(String host) {
-            return name.equals(host)
-                    && (type == TYPE_A || type == TYPE_AAAA || type == TYPE_ANY);
+        boolean wantsAddress() {
+            return type == TYPE_A || type == TYPE_AAAA || type == TYPE_ANY;
         }
     }
 
-    /** Another device saying which IPv4 address a name has. */
+    /** Another device saying which IPv4 address the name has. */
     static final class Address {
-        final String name;
         final byte[] ipv4;
 
-        Address(String name, byte[] ipv4) {
-            this.name = name;
+        Address(byte[] ipv4) {
             this.ipv4 = ipv4;
         }
     }
@@ -56,19 +57,25 @@ final class MdnsMessage {
         this.id = id;
     }
 
-    /** Reads a packet. Anything malformed is an IOException, never a crash. */
-    static MdnsMessage parse(byte[] packet, int length) throws IOException {
+    /**
+     * Reads what a packet says about one name and skips the rest. Anything malformed is
+     * an IOException, never a crash.
+     */
+    static MdnsMessage parse(byte[] packet, int length, String host) throws IOException {
         Reader in = new Reader(packet, length);
         MdnsMessage message = new MdnsMessage(in.number(2));
         boolean response = (in.number(2) & 0x8000) != 0;
         int questions = in.number(2);
         int answers = in.number(2);
         in.number(4); // Counts of the other sections, which we don't need.
+        if ((response ? questions + answers : questions) > MAX_RECORDS) {
+            throw new IOException("Too many records");
+        }
         for (int i = 0; i < questions; i++) {
             String name = in.name();
             int type = in.number(2);
             in.number(2);
-            if (!response) {
+            if (!response && name.equals(host)) {
                 message.questions.add(new Question(name, type));
             }
         }
@@ -78,8 +85,8 @@ final class MdnsMessage {
             in.number(2);
             in.number(4);
             byte[] data = in.bytes(in.number(2));
-            if (type == TYPE_A && data.length == 4) {
-                message.addresses.add(new Address(name, data));
+            if (type == TYPE_A && data.length == 4 && name.equals(host)) {
+                message.addresses.add(new Address(data));
             }
         }
         return message;
@@ -148,6 +155,7 @@ final class MdnsMessage {
         String name() throws IOException {
             StringBuilder name = new StringBuilder();
             int position = at;
+            int bytes = 1; // The zero at the end counts too.
             boolean jumped = false;
             for (int parts = 0; parts < MAX_NAME_PARTS; parts++) {
                 int size = byteAt(position++);
@@ -164,6 +172,10 @@ final class MdnsMessage {
                     }
                     return name.toString().toLowerCase(Locale.ROOT);
                 } else {
+                    bytes += size + 1;
+                    if (size > MAX_LABEL_BYTES || bytes > MAX_NAME_BYTES) {
+                        throw new IOException("The name is too long");
+                    }
                     byteAt(position + size - 1);
                     if (name.length() > 0) {
                         name.append('.');

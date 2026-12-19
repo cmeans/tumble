@@ -33,6 +33,8 @@ public final class Api {
     }
 
     private static final String SENSOR = "/sensors/";
+    /** Far more than settings need, as they have no lists or objects in them. */
+    private static final int MAX_BRACKETS = 50;
 
     private final Backend backend;
 
@@ -118,6 +120,15 @@ public final class Api {
     }
 
     private static JSONObject parse(String body) throws InvalidSettingException {
+        int brackets = 0;
+        for (int i = 0; i < body.length(); i++) {
+            if (body.charAt(i) == '{' || body.charAt(i) == '[') {
+                brackets++;
+            }
+        }
+        if (brackets > MAX_BRACKETS) {
+            throw new InvalidSettingException("The body must be a flat JSON object");
+        }
         try {
             return new JSONObject(body);
         } catch (JSONException e) {

@@ -54,13 +54,13 @@ public final class MdnsResponder {
 
     private void run() {
         while (!stopped) {
-            InetAddress address = LocalAddress.find();
-            if (address != null) {
-                try {
+            try {
+                InetAddress address = LocalAddress.find();
+                if (address != null) {
                     serve(address);
-                } catch (IOException e) {
-                    // Wi-Fi went away or stop() closed the socket. Start over if needed.
                 }
+            } catch (IOException | RuntimeException e) {
+                // Wi-Fi went away or stop() closed the socket. Start over if needed.
             }
             host = "";
             pause();
@@ -127,7 +127,8 @@ public final class MdnsResponder {
             while ((left = (deadline - System.nanoTime()) / 1_000_000L) > 0) {
                 open.setSoTimeout((int) left);
                 DatagramPacket packet = receive(open);
-                if (packet != null && isClaimedElsewhere(packet, candidate, ipv4)) {
+                MdnsMessage message = packet == null ? null : parse(packet, candidate);
+                if (message != null && isClaimedElsewhere(message, ipv4)) {
                     return true;
                 }
             }
@@ -138,12 +139,12 @@ public final class MdnsResponder {
     /** @return false if another device is using our name */
     private static boolean respond(MulticastSocket open, DatagramPacket packet,
             String host, byte[] ipv4) throws IOException {
-        MdnsMessage message = parse(packet);
+        MdnsMessage message = parse(packet, host);
         if (message == null) {
             return true;
         }
         for (MdnsMessage.Question question : message.questions) {
-            if (question.isAbout(host)) {
+            if (question.wantsAddress()) {
                 if (packet.getPort() == PORT) {
                     multicast(open, MdnsMessage.answer(host, ipv4));
                 } else {
@@ -155,25 +156,24 @@ public final class MdnsResponder {
                 break;
             }
         }
-        return !isClaimedElsewhere(packet, host, ipv4);
+        return !isClaimedElsewhere(message, ipv4);
     }
 
-    private static boolean isClaimedElsewhere(DatagramPacket packet, String host, byte[] ipv4) {
-        MdnsMessage message = parse(packet);
-        if (message != null) {
-            for (MdnsMessage.Address address : message.addresses) {
-                if (address.name.equals(host) && !Arrays.equals(address.ipv4, ipv4)) {
-                    return true;
-                }
+    /** @param message what a packet says about our name */
+    private static boolean isClaimedElsewhere(MdnsMessage message, byte[] ipv4) {
+        for (MdnsMessage.Address address : message.addresses) {
+            if (!Arrays.equals(address.ipv4, ipv4)) {
+                return true;
             }
         }
         return false;
     }
 
-    private static MdnsMessage parse(DatagramPacket packet) {
+    /** @return what a packet says about our name, or null if it's no good */
+    private static MdnsMessage parse(DatagramPacket packet, String host) {
         try {
-            return MdnsMessage.parse(packet.getData(), packet.getLength());
-        } catch (IOException e) {
+            return MdnsMessage.parse(packet.getData(), packet.getLength(), host);
+        } catch (IOException | RuntimeException | Error e) {
             return null; // Someone else's bad packet is not our problem.
         }
     }
