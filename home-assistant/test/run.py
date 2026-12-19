@@ -14,19 +14,20 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
 # Dependabot doesn't update this one. Raise it by hand now and then.
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
 HERE = pathlib.Path(__file__).resolve().parent
-ENGINE = (
-    os.environ.get("CONTAINER_ENGINE") or shutil.which("podman") or shutil.which("docker")
-)
+CHOSEN = os.environ.get("CONTAINER_ENGINE")
+ENGINE = shutil.which(CHOSEN) if CHOSEN else shutil.which("podman") or shutil.which("docker")
 
 DONE = ["Dryer", "The dryer is done."]
 TEST = ["Tumble", "The test reached Home Assistant."]
@@ -35,8 +36,30 @@ HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."
 PROBLEM = ["Test", "The sensor problem is on."]
 
 
+def stop_on_signals():
+    """Makes Ctrl-C, SIGTERM and a closed terminal run the cleanup, once."""
+    names = ("SIGINT", "SIGTERM", "SIGHUP")  # Windows has no SIGHUP.
+    signals = [getattr(signal, name) for name in names if hasattr(signal, name)]
+    signals = [number for number in signals if signal.getsignal(number) != signal.SIG_IGN]
+
+    def stop(number, _):
+        # Another one would interrupt the cleanup.
+        for each in signals:
+            signal.signal(each, signal.SIG_IGN)
+        raise SystemExit(128 + number)
+
+    for number in signals:
+        signal.signal(number, stop)
+
+
 def engine(*arguments, check=True):
-    result = subprocess.run([ENGINE, *arguments], text=True, capture_output=True)
+    try:
+        # In its own session, so Ctrl-C reaches only this script, which then cleans up.
+        result = subprocess.run(
+            [ENGINE, *arguments], text=True, capture_output=True, start_new_session=True
+        )
+    except OSError as error:
+        raise SystemExit(f"{ENGINE} can't be run: {error}") from None
     if check and result.returncode:
         raise SystemExit(f"{ENGINE} {arguments[0]} failed:\n{result.stderr}")
     return result
@@ -87,10 +110,26 @@ class HomeAssistant:
         return [json.loads(found) for found in re.findall(r"NOTICE (\[.*?\])", self.log())]
 
 
+def remove(container):
+    def attempt():
+        result = engine("rm", "--force", "--volumes", container, check=False)
+        if result.returncode:
+            print(f"Couldn't remove {container}:\n{result.stderr}", file=sys.stderr)
+
+    try:
+        attempt()
+    except SystemExit:
+        # Stopped in the middle of removing it.
+        attempt()
+        raise
+
+
 @contextlib.contextmanager
 def home_assistant(units):
-    container = engine("create", "--publish", "127.0.0.1::8123", IMAGE).stdout.strip()
+    # Named here, so it can be removed even if this is stopped while creating it.
+    container = f"tumble-test-{uuid.uuid4().hex[:12]}"
     try:
+        engine("create", "--name", container, "--publish", "127.0.0.1::8123", IMAGE)
         # Copied in, not mounted: Home Assistant writes files that only root can delete.
         with tempfile.TemporaryDirectory() as folder:
             config = pathlib.Path(folder) / "config"
@@ -105,7 +144,7 @@ def home_assistant(units):
         running.wait_until_ready()
         yield running
     finally:
-        engine("rm", "--force", "--volumes", container, check=False)
+        remove(container)
 
 
 def check(units):
@@ -149,6 +188,9 @@ def check(units):
 
 
 if __name__ == "__main__":
+    stop_on_signals()
+    if CHOSEN and not ENGINE:
+        raise SystemExit(f"CONTAINER_ENGINE is {CHOSEN}, which can't be run.")
     if not ENGINE:
         raise SystemExit("This needs Docker or Podman.")
     print("Starting Home Assistant. The first run downloads its image, about 2.6 GB on disk.",
