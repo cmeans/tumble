@@ -1,0 +1,108 @@
+# Tumble for Home Assistant. Setup: docs/home-assistant.md
+#
+# Before using it, make up a long random webhook ID and add it to secrets.yaml:
+#   tumble_webhook_id: <your ID>
+
+template:
+  - triggers:
+      - trigger: webhook
+        webhook_id: !secret tumble_webhook_id
+        allowed_methods: [POST]
+        local_only: true
+    sensor:
+      - name: Tumble state
+        unique_id: tumble_state
+        icon: mdi:tumble-dryer
+        state: "{{ trigger.json.state }}"
+        attributes:
+          device: "{{ trigger.json.device }}"
+          since: "{{ trigger.json.state_since }}"
+      - name: Tumble level
+        unique_id: tumble_level
+        icon: mdi:vibrate
+        unit_of_measurement: mg
+        state_class: measurement
+        state: "{{ trigger.json.level_mg }}"
+      - name: Tumble battery
+        unique_id: tumble_battery
+        device_class: battery
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: "{{ trigger.json.battery.percent }}"
+      - name: Tumble battery temperature
+        unique_id: tumble_battery_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+        state: "{{ trigger.json.battery.temperature_c }}"
+        attributes:
+          # Home Assistant shows the state in your own units. This stays in °C for the alert.
+          celsius: "{{ trigger.json.battery.temperature_c }}"
+      - name: Tumble last seen
+        unique_id: tumble_last_seen
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+      - name: Tumble last test
+        unique_id: tumble_last_test
+        icon: mdi:bell-check
+        state: "{{ trigger.json.time if trigger.json.event == 'test' else this.state }}"
+    binary_sensor:
+      - name: Tumble sensor problem
+        unique_id: tumble_sensor_problem
+        device_class: problem
+        state: "{{ not trigger.json.sensor_ok }}"
+
+# Change notify.notify to your phone's action, such as notify.mobile_app_my_phone, or
+# replace it with a spoken announcement.
+automation:
+  - id: tumble_done
+    alias: "Tumble: finished"
+    triggers:
+      - trigger: state
+        entity_id: sensor.tumble_state
+        from: running
+        to: done
+    actions:
+      - action: notify.notify
+        data:
+          title: "{{ state_attr('sensor.tumble_state', 'device') }}"
+          message: "The {{ state_attr('sensor.tumble_state', 'device') | lower }} is done."
+
+  - id: tumble_test
+    alias: "Tumble: test"
+    triggers:
+      - trigger: state
+        entity_id: sensor.tumble_last_test
+    conditions:
+      # Ignore an old value coming back when Home Assistant restarts.
+      - "{{ now() - as_datetime(trigger.to_state.state, now() - timedelta(days=1)) < timedelta(minutes=5) }}"
+    actions:
+      - action: notify.notify
+        data:
+          title: Tumble
+          message: The test reached Home Assistant.
+
+  - id: tumble_trouble
+    alias: "Tumble: needs attention"
+    triggers:
+      - trigger: template
+        id: The phone has stopped checking in.
+        value_template: >-
+          {{ now() - as_datetime(states('sensor.tumble_last_seen'), now())
+             > timedelta(minutes=15) }}
+      - trigger: numeric_state
+        id: The phone's battery is getting hot. Move it somewhere cooler.
+        entity_id: sensor.tumble_battery_temperature
+        attribute: celsius
+        above: 45
+      - trigger: state
+        id: The phone's motion sensor has stopped.
+        entity_id: binary_sensor.tumble_sensor_problem
+        to: "on"
+        for:
+          minutes: 10
+    actions:
+      - action: notify.notify
+        data:
+          title: Tumble
+          message: "{{ trigger.id }}"

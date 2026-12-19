@@ -1,0 +1,449 @@
+package org.intfar.tumble;
+
+import android.annotation.SuppressLint;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Log;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+import org.intfar.tumble.core.Api;
+import org.intfar.tumble.core.HttpServer;
+import org.intfar.tumble.core.LevelLog;
+import org.intfar.tumble.core.MachineState;
+import org.intfar.tumble.core.MdnsResponder;
+import org.intfar.tumble.core.Monitor;
+import org.intfar.tumble.core.Setting;
+import org.intfar.tumble.core.Settings;
+import org.intfar.tumble.core.ThresholdAdvisor;
+import org.intfar.tumble.core.Timestamps;
+import org.intfar.tumble.sensors.BatterySource;
+import org.intfar.tumble.sensors.Reading;
+import org.intfar.tumble.sensors.SensorHub;
+import org.intfar.tumble.sensors.WifiSource;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Watches the machine for as long as it runs: reads the accelerometer, tells Home
+ * Assistant what happens, and answers the REST API.
+ *
+ * <p>Sensors, the timer and settings changes all run on one background thread. REST
+ * requests and the screens call in from others, so what they touch is either
+ * immutable, volatile or synchronized.
+ */
+public final class TumbleService extends Service
+        implements SensorEventListener, SharedPreferences.OnSharedPreferenceChangeListener,
+        Api.Backend {
+    private static final String TAG = "Tumble";
+    private static final String STATE_PREFERENCES = "service";
+    private static final String WANTED = "wanted";
+    private static final long WINDOW_MS = 2_000;
+    private static final int WINDOWS_PER_LOG_LINE = 5;
+    private static final long MAX_LOG_BYTES = 1024 * 1024;
+    private static final int SAMPLE_PERIOD_US = 20_000; // 50 a second
+
+    private static volatile TumbleService running;
+
+    private HandlerThread thread;
+    private Handler handler;
+    private SettingsStore store;
+    private volatile Settings settings;
+    private Monitor monitor;
+    private SensorHub sensors;
+    private Webhook webhook;
+    private LevelLog log;
+    private long startedAt;
+    private PowerManager.WakeLock cpuLock;
+    private PowerManager.WakeLock screenLock;
+    private WifiManager.WifiLock wifiLock;
+
+    private WifiManager.MulticastLock multicastLock;
+
+    private volatile MdnsResponder responder;
+    private String responderName = "";
+    private HttpServer server;
+    private int serverPort;
+    private volatile String serverError = "";
+    private long lastCheckIn;
+    private double logTotal;
+    private int logWindows;
+
+    /** Starts monitoring, now and after every reboot. */
+    public static void start(Context context) {
+        setWanted(context, true);
+        Intent intent = new Intent(context, TumbleService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    /** Stops monitoring until {@link #start} is called again. */
+    public static void stop(Context context) {
+        setWanted(context, false);
+        context.stopService(new Intent(context, TumbleService.class));
+    }
+
+    /** True unless the owner has stopped monitoring. */
+    public static boolean isWanted(Context context) {
+        return context.getSharedPreferences(STATE_PREFERENCES, MODE_PRIVATE)
+                .getBoolean(WANTED, true);
+    }
+
+    private static void setWanted(Context context, boolean wanted) {
+        context.getSharedPreferences(STATE_PREFERENCES, MODE_PRIVATE)
+                .edit().putBoolean(WANTED, wanted).apply();
+    }
+
+    /** The running service, or null. The screens use this; they share its process. */
+    public static TumbleService running() {
+        return running;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        goToForeground();
+        startedAt = SystemClock.elapsedRealtime();
+        store = new SettingsStore(this);
+        settings = store.load();
+        monitor = new Monitor(startedAt);
+        sensors = SensorHub.create(this);
+        webhook = new Webhook();
+        log = new LevelLog(getFilesDir(), MAX_LOG_BYTES);
+        acquireLocks();
+
+        thread = new HandlerThread("monitor");
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        store.addListener(this);
+        running = this;
+        handler.post(() -> {
+            startAccelerometer();
+            applySettings();
+            checkIn();
+        });
+        handler.postDelayed(this::tick, WINDOW_MS);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = null;
+        store.removeListener(this);
+        ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
+        handler.removeCallbacksAndMessages(null);
+        handler.post(() -> {
+            sensors.share(Collections.<String>emptySet(), handler);
+            stopServer();
+            setHostName("");
+            setScreenLock(false);
+            thread.quit();
+        });
+        webhook.stop();
+        multicastLock.release();
+        wifiLock.release();
+        cpuLock.release();
+        super.onDestroy();
+    }
+
+    private void goToForeground() {
+        String text = getString(R.string.state_idle);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, text),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, text));
+        }
+    }
+
+    // Held for as long as the service runs: watching around the clock is its whole job,
+    // and the phone is meant to stay plugged in.
+    @SuppressLint("WakelockTimeout")
+    @SuppressWarnings("deprecation") // No other way to keep a screen on from a service.
+    private void acquireLocks() {
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        cpuLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tumble:cpu");
+        cpuLock.acquire();
+        screenLock = power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP, "tumble:screen");
+        screenLock.setReferenceCounted(false);
+        WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tumble:wifi");
+        wifiLock.acquire();
+        // Without this, phones ignore other devices asking for our host name.
+        multicastLock = wifi.createMulticastLock("tumble:mdns");
+        multicastLock.acquire();
+    }
+
+    @SuppressLint("WakelockTimeout")
+    private void setScreenLock(boolean on) {
+        if (on && !screenLock.isHeld()) {
+            screenLock.acquire();
+        } else if (!on && screenLock.isHeld()) {
+            screenLock.release();
+        }
+    }
+
+    private void startAccelerometer() {
+        SensorManager manager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        Sensor accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        manager.unregisterListener(this);
+        if (accelerometer == null
+                || !manager.registerListener(this, accelerometer, SAMPLE_PERIOD_US, handler)) {
+            Log.e(TAG, "This phone has no usable accelerometer");
+        }
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        monitor.addSample(event.values[0], event.values[1], event.values[2]);
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        // Irrelevant to shaking.
+    }
+
+    private void tick() {
+        handler.postDelayed(this::tick, WINDOW_MS);
+        long now = SystemClock.elapsedRealtime();
+        boolean changed = monitor.tick(now, settings);
+        if (!monitor.sensorOk()) {
+            // Some phones stop the sensor when the screen turns off, but start it
+            // again for an app that asks while it's off.
+            startAccelerometer();
+            sensors.restart(handler);
+        }
+        writeLog(changed);
+        if (changed) {
+            MachineState state = monitor.state();
+            webhook.sendEvent(message(state.wireName()));
+            lastCheckIn = now;
+            Notifications.update(this, getString(stateText(state)));
+        } else if (now - lastCheckIn >= settings.checkInSeconds() * 1000L) {
+            checkIn();
+        }
+    }
+
+    private void writeLog(boolean flush) {
+        logTotal += monitor.levelMg();
+        logWindows++;
+        if (logWindows < WINDOWS_PER_LOG_LINE && !flush) {
+            return;
+        }
+        try {
+            log.append(System.currentTimeMillis(), logTotal / logWindows, monitor.state());
+        } catch (IOException e) {
+            Log.w(TAG, "Could not write the log", e);
+        }
+        logTotal = 0;
+        logWindows = 0;
+    }
+
+    private void checkIn() {
+        lastCheckIn = SystemClock.elapsedRealtime();
+        webhook.sendCheckIn(message("check_in"));
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
+        settings = store.load();
+        handler.post(this::applySettings);
+    }
+
+    private void applySettings() {
+        Settings current = settings;
+        sensors.share(current.sharedSensors(), handler);
+        webhook.setUrl(current.webhookUrl());
+        setScreenLock(current.keepScreenOn());
+        if (server != null && (!current.restEnabled() || serverPort != current.restPort())) {
+            stopServer();
+        }
+        if (current.restEnabled() && server == null) {
+            startServer(current.restPort());
+        }
+        setHostName(current.restEnabled() ? current.hostName() : "");
+    }
+
+    /** @param name the name to answer to, or an empty string for none */
+    private void setHostName(String name) {
+        if (name.equals(responderName)) {
+            return;
+        }
+        if (responder != null) {
+            responder.stop();
+        }
+        responder = name.isEmpty() ? null : new MdnsResponder(name);
+        responderName = name;
+    }
+
+    private void startServer(int port) {
+        try {
+            server = new HttpServer(port, new Api(this));
+            serverPort = port;
+            serverError = "";
+        } catch (IOException e) {
+            Log.w(TAG, "Could not start REST", e);
+            serverError = String.valueOf(e.getMessage());
+        }
+    }
+
+    private void stopServer() {
+        if (server != null) {
+            server.stop();
+            server = null;
+        }
+        serverError = "";
+    }
+
+    /** What to show for a state. */
+    public static int stateText(MachineState state) {
+        switch (state) {
+            case RUNNING: return R.string.state_running;
+            case DONE: return R.string.state_done;
+            default: return R.string.state_idle;
+        }
+    }
+
+    // What the screens need.
+
+    public Monitor monitor() {
+        return monitor;
+    }
+
+    /** Why REST isn't running although it's switched on, or an empty string. */
+    public String restError() {
+        return serverError;
+    }
+
+    /** The host name in use, such as {@code tumble.local}, or an empty string. */
+    public String host() {
+        MdnsResponder current = responder;
+        return current == null ? "" : current.host();
+    }
+
+    public boolean webhookConfigured() {
+        return webhook.isConfigured();
+    }
+
+    public String webhookError() {
+        return webhook.lastError();
+    }
+
+    public long webhookLastSuccess() {
+        return webhook.lastSuccess();
+    }
+
+    /** A trigger level based on the last minute, or 0 if it's too still to say. */
+    public int suggestThreshold() {
+        return ThresholdAdvisor.suggest(monitor.recentLevels());
+    }
+
+    // What REST needs.
+
+    @Override
+    public Settings settings() {
+        return settings;
+    }
+
+    @Override
+    public void save(Map<Setting, String> changes) {
+        store.save(changes);
+        settings = store.load();
+    }
+
+    @Override
+    public JSONObject status() throws JSONException {
+        return describe()
+                .put("threshold_mg", settings.thresholdMg())
+                .put("uptime_seconds", (SystemClock.elapsedRealtime() - startedAt) / 1000)
+                .put("webhook", new JSONObject()
+                        .put("configured", webhook.isConfigured())
+                        .put("last_success", webhook.lastSuccess() == 0
+                                ? JSONObject.NULL : Timestamps.iso(webhook.lastSuccess()))
+                        .put("last_error", webhook.lastError())
+                        .put("waiting", webhook.waiting()));
+    }
+
+    @Override
+    public JSONArray sensors() throws JSONException {
+        return sensors.describeAll();
+    }
+
+    @Override
+    public JSONObject sensor(String key) throws JSONException {
+        return sensors.describeShared(key);
+    }
+
+    @Override
+    public byte[] log() throws IOException {
+        return log.read();
+    }
+
+    @Override
+    public void sendTest() {
+        webhook.sendEvent(message("test"));
+    }
+
+    @Override
+    public void reset() {
+        monitor.reset(SystemClock.elapsedRealtime());
+        Notifications.update(this, getString(R.string.state_idle));
+        webhook.sendEvent(message("reset"));
+    }
+
+    private String message(String event) {
+        try {
+            return describe()
+                    .put("event", event)
+                    .put("time", Timestamps.iso(System.currentTimeMillis()))
+                    .put("readings", sensors.sharedReadings())
+                    .toString();
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** What a status answer and a webhook message have in common. */
+    private JSONObject describe() throws JSONException {
+        long age = SystemClock.elapsedRealtime() - monitor.since();
+        Reading wifi = new WifiSource(this).latest();
+        return new JSONObject()
+                .put("device", settings.deviceName())
+                .put("host", host())
+                .put("state", monitor.state().wireName())
+                .put("state_since", Timestamps.iso(System.currentTimeMillis() - age))
+                .put("level_mg", Math.round(monitor.levelMg() * 10) / 10.0)
+                .put("sensor_ok", monitor.sensorOk())
+                .put("battery", SensorHub.valuesOf(new BatterySource(this).latest()))
+                .put("wifi_dbm", wifi == null ? JSONObject.NULL : wifi.values().get("value"))
+                .put("app_version", BuildConfig.VERSION_NAME);
+    }
+}

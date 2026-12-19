@@ -1,0 +1,17 @@
+# Signing keys and secrets: never commit
+*.jks
+*.keystore
+keystore.properties
+.env
+
+# Build output
+*.apk
+*.aab
+build/
+.gradle/
+local.properties
+captures/
+
+# IDE
+.idea/
+*.iml

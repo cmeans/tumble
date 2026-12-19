@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#263238</color>
+    <color name="accent">#4DD0E1</color>
+    <color name="meter_track">#37474F</color>
+    <color name="meter_above">#FFB74D</color>
+    <color name="launcher_background">#00838F</color>
+</resources>

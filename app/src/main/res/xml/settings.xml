@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keys match org.intfar.tumble.core.Setting, which also holds the defaults and rules. -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/section_detection">
+        <EditTextPreference
+            android:inputType="number"
+            android:key="threshold_mg"
+            android:title="@string/threshold" />
+        <EditTextPreference
+            android:inputType="number"
+            android:key="start_seconds"
+            android:title="@string/start_seconds" />
+        <EditTextPreference
+            android:inputType="number"
+            android:key="stop_seconds"
+            android:title="@string/stop_seconds" />
+        <CheckBoxPreference
+            android:key="keep_screen_on"
+            android:summary="@string/keep_screen_on_summary"
+            android:title="@string/keep_screen_on" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/section_webhook">
+        <EditTextPreference
+            android:hint="@string/webhook_url_hint"
+            android:inputType="textUri"
+            android:key="webhook_url"
+            android:title="@string/webhook_url" />
+        <EditTextPreference
+            android:inputType="textCapWords"
+            android:key="device_name"
+            android:title="@string/device_name" />
+        <EditTextPreference
+            android:inputType="number"
+            android:key="check_in_seconds"
+            android:title="@string/check_in_seconds" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/section_rest">
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="rest_enabled"
+            android:title="@string/rest_enabled" />
+        <EditTextPreference
+            android:inputType="textNoSuggestions"
+            android:key="host_name"
+            android:title="@string/host_name" />
+        <EditTextPreference
+            android:inputType="number"
+            android:key="rest_port"
+            android:title="@string/rest_port" />
+        <Preference
+            android:key="rest_token"
+            android:title="@string/rest_token" />
+    </PreferenceCategory>
+</PreferenceScreen>

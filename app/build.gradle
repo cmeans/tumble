@@ -1,0 +1,73 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing is optional: without keystore.properties the release build is
+// simply unsigned. The path can point outside the repo:
+//   ./gradlew assembleRelease -Ptumble.keystoreProperties=/path/to/keystore.properties
+def keystoreFile = file(providers.gradleProperty('tumble.keystoreProperties')
+        .getOrElse("$rootDir/keystore.properties"))
+def keystore = new Properties()
+if (keystoreFile.exists()) {
+    keystoreFile.withInputStream { keystore.load(it) }
+}
+
+android {
+    namespace = 'org.intfar.tumble'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'org.intfar.tumble'
+        minSdk = 16 // Android 4.1: old phones are the point of this app.
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1.0'
+    }
+
+    signingConfigs {
+        if (!keystore.isEmpty()) {
+            release {
+                storeFile = file(keystore['storeFile'])
+                storePassword = keystore['storePassword']
+                keyAlias = keystore['keyAlias']
+                keyPassword = keystore['keyPassword']
+                // Android before 7.0 only understands the v1 (JAR) scheme.
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (!keystore.isEmpty()) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError = true
+    }
+}
+
+dependencies {
+    // The app itself has no dependencies.
+    testImplementation 'junit:junit:4.13.2'
+    // org.json is only a stub in the Android test jar; tests need the real one.
+    testImplementation 'org.json:json:20261213'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-Xlint:-options']
+}

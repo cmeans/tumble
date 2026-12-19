@@ -1,0 +1,120 @@
+package org.intfar.tumble;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import org.intfar.tumble.core.Outbox;
+import org.intfar.tumble.core.Text;
+
+/** Delivers messages to a webhook, retrying until they arrive. */
+final class Webhook {
+    private static final int TIMEOUT_MS = 10_000;
+
+    private final Outbox outbox = new Outbox();
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> retry;
+    private volatile String url = "";
+    private volatile long lastSuccess;
+    private volatile String lastError = "";
+
+    /** @param url where to send, or an empty string to hold messages until it's set */
+    void setUrl(String url) {
+        if (!url.equals(this.url)) {
+            this.url = url;
+            lastError = "";
+            lastSuccess = 0;
+            deliverSoon();
+        }
+    }
+
+    void sendEvent(String json) {
+        outbox.addEvent(json);
+        deliverSoon();
+    }
+
+    void sendCheckIn(String json) {
+        outbox.addCheckIn(json);
+        deliverSoon();
+    }
+
+    boolean isConfigured() {
+        return !url.isEmpty();
+    }
+
+    /** When a message last arrived, or 0. */
+    long lastSuccess() {
+        return lastSuccess;
+    }
+
+    /** What went wrong with the latest attempt, or an empty string. */
+    String lastError() {
+        return lastError;
+    }
+
+    int waiting() {
+        return outbox.size();
+    }
+
+    void stop() {
+        worker.shutdownNow();
+    }
+
+    private void deliverSoon() {
+        try {
+            worker.execute(this::deliver);
+        } catch (RejectedExecutionException ignored) {
+            // Already stopped.
+        }
+    }
+
+    // Only ever runs on the worker thread.
+    private void deliver() {
+        if (retry != null) {
+            retry.cancel(false);
+            retry = null;
+        }
+        if (url.isEmpty()) {
+            return;
+        }
+        try {
+            outbox.deliver(this::post);
+        } catch (IOException e) {
+            lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (!worker.isShutdown()) {
+                retry = worker.schedule(this::deliver, outbox.retryDelayMs(),
+                        TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    private void post(String json) throws IOException {
+        byte[] body = json.getBytes(Text.UTF_8);
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(body);
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status > 299) {
+                throw new IOException("The server answered " + status);
+            }
+            lastSuccess = System.currentTimeMillis();
+            lastError = "";
+        } finally {
+            connection.disconnect();
+        }
+    }
+}

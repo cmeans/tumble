@@ -1,0 +1,68 @@
+# Tumble
+
+Turn an old Android phone into a sensor that knows when your dryer is done.
+
+Put the phone on the dryer. Tumble feels it shake, works out when a load starts and
+finishes, and tells [Home Assistant](https://www.home-assistant.io/) or any other
+server that accepts a webhook. It helps where watching power use doesn't, and it works
+for anything that shakes while it runs: washers, pumps, fans, compressors.
+
+- **Runs by itself.** Everything happens on the phone. It resumes after a reboot, and
+  keeps events until they're delivered.
+- **Made for old phones.** Android 4.1 and later, no Google account, no dependencies,
+  and an APK of about 100 KB.
+- **Adjustable from anywhere at home.** Use the phone's screen or the
+  [REST API](docs/api.md) at `http://tumble.local:8080`.
+- **More than shaking.** Share any other sensor the phone has, if you choose to.
+
+## Install
+
+1. Build the APK (below), or download one from the Releases page if there is one.
+2. Install it with `adb install`, or open it on the phone after allowing unknown
+   sources.
+3. Open Tumble. It starts monitoring right away.
+4. [Connect Home Assistant](docs/home-assistant.md), or put another server's address in
+   **Settings**. It gets [plain JSON](docs/api.md#webhook-messages).
+
+## Set the trigger level
+
+Shaking is measured in mg, thousandths of a g. A still phone reads up to about 10 mg.
+
+1. Put the phone where it stays cool and can't slide off, and plug it in.
+2. Start the dryer and wait a minute.
+3. Tap **Set from current shaking**.
+
+By default, a load is running after 2 minutes of shaking and done after 5 minutes of
+stillness. Raise the second one if your dryer pauses for longer mid-cycle. `GET /log`
+gives you a CSV of past levels if you'd like to see a whole load.
+
+> [!WARNING]
+> Heat is hard on old batteries. Keep the phone off hot surfaces and away from the
+> exhaust, and stop using it if the battery swells. The Home Assistant setup includes a
+> temperature alert.
+
+## Privacy and security
+
+Tumble sends data only to the webhook URL you enter. It has no analytics and
+doesn't ask for the camera, microphone or location. The REST API needs a random token,
+but it's plain HTTP: keep it on a network you trust, and never forward its port to the
+internet. You can switch it off in Settings. See [SECURITY.md](SECURITY.md).
+
+## Build
+
+You need JDK 17 or later and the Android SDK.
+
+```sh
+./gradlew testDebugUnitTest lintDebug assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/`.
+
+## Contribute
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out and how to add a
+sensor, which usually takes one line or one small class.
+
+## License
+
+[Apache 2.0](LICENSE)

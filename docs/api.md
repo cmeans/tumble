@@ -1,0 +1,103 @@
+# REST API
+
+The phone answers at `http://tumble.local:8080`. Its IP address is on the main screen
+too, for devices that can't look up `.local` names; see
+[Finding the phone](#finding-the-phone). Every request needs the token from **Settings > REST interface**:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://tumble.local:8080/status
+```
+
+| Request | What it does |
+|---|---|
+| `GET /status` | What's happening now |
+| `GET /settings` | Settings that can be changed remotely |
+| `PUT /settings` | Changes some or all of them |
+| `GET /sensors` | Every sensor the phone has, with readings from the shared ones |
+| `GET /sensors/{key}` | One shared sensor |
+| `GET /log` | Past shaking levels as CSV, one line every 10 seconds |
+| `POST /test` | Sends a `test` event to Home Assistant |
+| `POST /reset` | Forgets the last run and goes back to `idle` |
+
+Answers are JSON, except for the log. Errors look like `{"error": "what went wrong"}`,
+with status 400 (bad value), 401 (missing or wrong token), 404 or 405.
+
+## Status
+
+```json
+{
+  "device": "Dryer",
+  "host": "tumble.local",
+  "state": "running",
+  "state_since": "2026-01-31T18:05:00Z",
+  "level_mg": 84.2,
+  "threshold_mg": 40,
+  "sensor_ok": true,
+  "battery": {"percent": 100, "temperature_c": 31.5, "plugged_in": true},
+  "wifi_dbm": -52,
+  "uptime_seconds": 86400,
+  "webhook": {
+    "configured": true,
+    "last_success": "2026-01-31T18:10:00Z",
+    "last_error": "",
+    "waiting": 0
+  },
+  "app_version": "0.1.0"
+}
+```
+
+- `state` is `idle`, `running` or `done`. `done` lasts until the next run or a reset.
+- `state_since` is when the change really happened, not when it was confirmed.
+- `wifi_dbm` can be null while the screen is off, because some phones stop measuring it.
+- `sensor_ok` is false if the accelerometer has stopped. The state won't change until
+  it's back.
+
+## Settings
+
+```sh
+curl -X PUT -H "Authorization: Bearer $TOKEN" \
+  -d '{"threshold_mg": 40, "stop_seconds": 420}' \
+  http://tumble.local:8080/settings
+```
+
+| Key | Allowed | Default |
+|---|---|---|
+| `threshold_mg` | 2 to 2000 | 25 |
+| `start_seconds` | 10 to 3600 | 120 |
+| `stop_seconds` | 10 to 3600 | 300 |
+| `check_in_seconds` | 30 to 86400 | 300 |
+| `device_name` | 1 to 40 characters | `Dryer` |
+| `host_name` | Up to 50 letters, digits or hyphens | `tumble` |
+| `webhook_url` | A full `http` or `https` URL, or empty | Empty |
+
+Changes apply at once and survive a reboot. If any value is refused, nothing changes.
+The token, port and shared sensors can only be changed on the phone.
+
+## Finding the phone
+
+The phone gets its address from your router (DHCP), so it can change. Tumble announces
+itself on the local network with multicast DNS, so `tumble.local` always leads to the
+current one. If the name is taken, for example by a second phone, it becomes
+`tumble-2.local`. You can choose another name in Settings.
+
+Multicast doesn't cross between networks or VLANs, and some routers block it between
+Wi-Fi and wired devices. If `tumble.local` doesn't work for you, reserve an address for
+the phone in your router. Many routers can also give it a name there, such as
+`tumble.lan`; that name comes from the router, so an app can't set it.
+
+## Webhook messages
+
+Tumble sends a `POST` with a JSON body to `webhook_url`. Any server can receive it, such
+as Home Assistant, Node-RED or your own; every 2xx answer counts as delivered. Services
+that expect their own format, such as Discord or Slack, need something in between.
+
+The JSON has the same fields as the status, without `threshold_mg`, `uptime_seconds` and
+`webhook`, plus:
+
+- `event`: `running`, `done`, `reset`, `test` or `check_in`
+- `time`: when it happened
+- `readings`: the values of each shared sensor, by key
+
+Events are retried, in order, until they're delivered. A `check_in` only describes the
+moment, so a newer one replaces any still waiting. Undelivered messages are lost if the
+phone restarts.

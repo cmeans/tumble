@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Tumble</string>
+    <string name="channel_monitoring">Monitoring</string>
+
+    <string name="state_idle">Idle</string>
+    <string name="state_running">Running</string>
+    <string name="state_done">Done</string>
+    <string name="state_stopped">Not monitoring</string>
+    <string name="since">for %1$s</string>
+    <string name="level">Shaking: %1$.0f mg (trigger: %2$d mg)</string>
+    <string name="level_meter">Shaking level</string>
+    <string name="sensor_stalled">The motion sensor has stopped. If this happens when the screen turns off, turn on “Keep the screen on” in Settings.</string>
+
+    <string name="webhook_not_set">Webhook: not set up. Add its URL in Settings.</string>
+    <string name="webhook_waiting">Webhook: connecting…</string>
+    <string name="webhook_ok">Webhook: reached %1$s ago</string>
+    <string name="webhook_error">Webhook: can’t reach it (%1$s). Retrying.</string>
+    <string name="rest_at">REST: %1$s</string>
+    <string name="rest_at_host">REST: %1$s\n(%2$s)</string>
+    <string name="rest_no_wifi">REST: waiting for Wi-Fi</string>
+    <string name="rest_off">REST: off</string>
+    <string name="rest_error">REST: couldn’t start (%1$s)</string>
+
+    <string name="calibrate">Set from current shaking</string>
+    <string name="calibrate_title">Set the trigger level?</string>
+    <string name="calibrate_message">Based on the last minute, %1$d mg should work. It is %2$d mg now.\n\nOnly use this while the machine is running.</string>
+    <string name="calibrate_use">Use %1$d mg</string>
+    <string name="calibrate_too_still">There’s too little shaking to go by. Let the machine run for a minute, then try again.</string>
+    <string name="test">Send a test</string>
+    <string name="test_sent">Test queued</string>
+    <string name="reset">Reset to idle</string>
+    <string name="start">Start monitoring</string>
+    <string name="stop">Stop monitoring</string>
+
+    <string name="settings">Settings</string>
+    <string name="section_detection">Detection</string>
+    <string name="threshold">Trigger level (mg)</string>
+    <string name="start_seconds">Running after this much shaking (seconds)</string>
+    <string name="stop_seconds">Done after this much stillness (seconds)</string>
+    <string name="keep_screen_on">Keep the screen on</string>
+    <string name="keep_screen_on_summary">Only needed if the motion sensor stops when the screen turns off</string>
+    <string name="section_webhook">Webhook</string>
+    <string name="webhook_url">URL</string>
+    <string name="webhook_url_hint" translatable="false">http://homeassistant.local:8123/api/webhook/…</string>
+    <string name="device_name">Device name</string>
+    <string name="check_in_seconds">Check in every (seconds)</string>
+    <string name="section_rest">REST interface</string>
+    <string name="rest_enabled">Allow access over the network</string>
+    <string name="host_name">Name on your network (.local is added)</string>
+    <string name="rest_port">Port</string>
+    <string name="rest_token">Token</string>
+    <string name="not_set">Not set</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="replace">Replace</string>
+    <string name="replace_token">Anything using the old token will stop working.</string>
+
+    <string name="sensors">Sensors</string>
+    <string name="sensors_intro">Choose what to share over REST and with the webhook. Nothing is shared unless it’s ticked. Detection uses the accelerometer either way.</string>
+    <string name="sensor_row" translatable="false">%1$s\n%2$s</string>
+</resources>
