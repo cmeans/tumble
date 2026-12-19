@@ -2,8 +2,10 @@ package org.intfar.tumble.core;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,7 +13,7 @@ import org.json.JSONObject;
 /**
  * Messages waiting to reach the webhook, in order.
  *
- * <p>Events such as "done" are kept until they're delivered. A check-in only says how
+ * <p>Events such as "done" are kept until they're delivered or refused. A check-in only says how
  * things are right now, so a newer one replaces any that's still waiting. When too many
  * are waiting, a check-in goes first, then the oldest test, then the oldest event.
  */
@@ -19,6 +21,13 @@ public final class Outbox {
     /** Delivers one message, or throws if it didn't arrive. */
     public interface Transport {
         void send(String message) throws IOException;
+    }
+
+    /** The server got a message but didn't want it, so sending it again may not help. */
+    public static final class RefusedException extends IOException {
+        public RefusedException(String reason) {
+            super(reason);
+        }
     }
 
     static final int MAX_WAITING = 50;
@@ -31,6 +40,8 @@ public final class Outbox {
     private static final class Message {
         final String body;
         final Kind kind;
+        /** How many rounds it was refused in. Only the delivering thread uses it. */
+        int refusals;
 
         Message(String body, Kind kind) {
             this.body = body;
@@ -53,7 +64,7 @@ public final class Outbox {
         this.firstRetryMs = firstRetryMs;
     }
 
-    /** Adds something that must arrive, even if late. */
+    /** Adds something that should arrive, even if late. */
     public synchronized void addEvent(String body) {
         add(new Message(body, Kind.EVENT));
     }
@@ -130,7 +141,7 @@ public final class Outbox {
         return waiting.size();
     }
 
-    /** How many events and tests were dropped because too many were waiting. */
+    /** How many events and tests were dropped: too many were waiting, or it was refused. */
     public synchronized int dropped() {
         return dropped;
     }
@@ -145,13 +156,24 @@ public final class Outbox {
      * Sends everything that's waiting, stopping at the first failure. Call it from one
      * thread at a time; messages can be added from others meanwhile.
      *
+     * <p>A refused message doesn't hold up the rest, and gets another chance in the next
+     * round. Once it was refused in two rounds and the server accepts a later one, it's
+     * dropped. If the server refuses them all, it's set up wrong, so they all wait.
+     *
      * @param onDelivered called after each one that arrived
      */
     public void deliver(Transport transport, Runnable onDelivered) throws IOException {
+        List<Message> refused = new ArrayList<>();
+        RefusedException refusal = null;
         Message next;
-        while ((next = startNext()) != null) {
+        while ((next = startNext(refused)) != null) {
             try {
                 transport.send(next.body);
+            } catch (RefusedException e) {
+                next.refusals++;
+                refused.add(next);
+                refusal = e;
+                continue;
             } catch (IOException | RuntimeException | AssertionError e) {
                 synchronized (this) {
                     failures++;
@@ -163,13 +185,47 @@ public final class Outbox {
                 failures = 0;
                 sending = null;
                 waiting.remove(next);
+                dropHopeless(refused);
             }
             onDelivered.run();
         }
+        if (!refused.isEmpty()) {
+            synchronized (this) {
+                failures++;
+            }
+            throw refusal;
+        }
     }
 
-    private synchronized Message startNext() {
-        sending = waiting.peekFirst();
+    /** Gives every message a fresh start with another server. Call it between rounds. */
+    synchronized void forgetRefusals() {
+        for (Message message : waiting) {
+            message.refusals = 0;
+        }
+    }
+
+    private void dropHopeless(List<Message> refused) {
+        Iterator<Message> messages = refused.iterator();
+        while (messages.hasNext()) {
+            Message message = messages.next();
+            if (message.refusals > 1) {
+                messages.remove();
+                if (waiting.remove(message) && message.kind != Kind.CHECK_IN) {
+                    dropped++;
+                }
+            }
+        }
+    }
+
+    /** The first one that wasn't refused in this round, or null. */
+    private synchronized Message startNext(List<Message> refused) {
+        sending = null;
+        for (Message message : waiting) {
+            if (!refused.contains(message)) {
+                sending = message;
+                break;
+            }
+        }
         return sending;
     }
 }
