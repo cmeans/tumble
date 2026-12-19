@@ -10,7 +10,8 @@ Before sending a pull request, run what CI runs:
 python3 home-assistant/test/run.py
 ```
 
-The second one tries `tumble.yaml` in a real Home Assistant and needs Docker or Podman.
+The second one tries `tumble.yaml` in a real Home Assistant and needs Docker or Podman,
+and its first run downloads an image that takes about 2.6 GB on disk.
 You only need it if you change that file or the webhook messages. It sends its own copy
 of a message, so update the one in `run.py` to match yours.
 
