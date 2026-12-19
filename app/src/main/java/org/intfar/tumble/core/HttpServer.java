@@ -110,7 +110,7 @@ public final class HttpServer {
                 response = Response.error(e.status, e.getMessage());
             } catch (SocketTimeoutException e) {
                 response = Response.error(408, "The request took too long");
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 // One bad request must not take down the monitoring.
                 response = Response.error(500, "Something went wrong on the phone");
             }

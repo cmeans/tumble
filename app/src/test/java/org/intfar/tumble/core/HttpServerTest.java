@@ -54,6 +54,9 @@ public class HttpServerTest {
             if ("broken".equals(key)) {
                 throw new IllegalStateException("boom");
             }
+            if ("very-broken".equals(key)) {
+                throw new AssertionError("boom");
+            }
             return "light".equals(key) ? new JSONObject().put("key", "light") : null;
         }
 
@@ -163,6 +166,24 @@ public class HttpServerTest {
         assertStatus(400, call("PUT", "/settings", "not json"));
     }
 
+    /** An unfinished body with this many opening brackets. */
+    private static String brackets(int count) {
+        StringBuilder body = new StringBuilder("{\"threshold_mg\":");
+        for (int i = 1; i < count; i++) {
+            body.append(i % 2 == 0 ? "[" : "{\"a\":");
+        }
+        return body.toString();
+    }
+
+    @Test
+    public void settingsHaveToBeFlat() throws Exception {
+        assertStatus(200, call("PUT", "/settings", "{\"device_name\": \"[{Dryer}]\"}"));
+        assertStatus(400, call("PUT", "/settings", "{\"threshold_mg\": [60]}"));
+        assertTrue(call("PUT", "/settings", brackets(50)).contains("must be a JSON object"));
+        assertTrue(call("PUT", "/settings", brackets(51)).contains("must be a flat JSON object"));
+        assertEquals(25, backend.settings().thresholdMg());
+    }
+
     @Test
     public void explainsWrongPathsAndMethods() throws Exception {
         assertStatus(404, call("GET", "/nope", ""));
@@ -184,6 +205,7 @@ public class HttpServerTest {
     @Test
     public void survivesAnInternalError() throws Exception {
         assertStatus(500, call("GET", "/sensors/broken", ""));
+        assertStatus(500, call("GET", "/sensors/very-broken", ""));
         assertStatus(200, call("GET", "/status", ""));
     }
 

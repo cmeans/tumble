@@ -2,9 +2,10 @@ package org.intfar.tumble.core;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Random;
 import org.junit.Test;
@@ -14,22 +15,26 @@ public class MdnsMessageTest {
     private static final byte[] IP = {(byte) 192, (byte) 168, 1, 50};
 
     private static MdnsMessage parse(byte[] packet) throws IOException {
-        return MdnsMessage.parse(packet, packet.length);
+        return MdnsMessage.parse(packet, packet.length, HOST);
     }
 
     @Test
     public void queriesSurviveARoundTrip() throws Exception {
         MdnsMessage message = parse(MdnsMessage.query(HOST));
         assertEquals(1, message.questions.size());
-        assertTrue(message.questions.get(0).isAbout(HOST));
-        assertFalse(message.questions.get(0).isAbout("other.local"));
+        assertTrue(message.questions.get(0).wantsAddress());
+    }
+
+    @Test
+    public void skipsOtherNames() throws Exception {
+        assertEquals(0, parse(MdnsMessage.query("other.local")).questions.size());
+        assertEquals(0, parse(MdnsMessage.answer("other.local", IP)).addresses.size());
     }
 
     @Test
     public void answersCarryTheAddress() throws Exception {
         MdnsMessage message = parse(MdnsMessage.answer(HOST, IP));
         assertEquals(1, message.addresses.size());
-        assertEquals(HOST, message.addresses.get(0).name);
         assertArrayEquals(IP, message.addresses.get(0).ipv4);
     }
 
@@ -46,10 +51,54 @@ public class MdnsMessageTest {
         byte[] packet = {0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0,
             1, 'A', 5, 'L', 'o', 'c', 'a', 'l', 0, 0, 1, 0, 1,
             1, 'b', (byte) 0xc0, 14, 0, 28, 0, 1};
-        MdnsMessage message = parse(packet);
-        assertEquals("a.local", message.questions.get(0).name);
-        assertEquals("b.local", message.questions.get(1).name);
-        assertEquals(MdnsMessage.TYPE_AAAA, message.questions.get(1).type);
+        MdnsMessage a = MdnsMessage.parse(packet, packet.length, "a.local");
+        assertEquals(1, a.questions.size());
+        assertEquals(MdnsMessage.TYPE_A, a.questions.get(0).type);
+        MdnsMessage b = MdnsMessage.parse(packet, packet.length, "b.local");
+        assertEquals(1, b.questions.size());
+        assertEquals(MdnsMessage.TYPE_AAAA, b.questions.get(0).type);
+    }
+
+    /** A question whose name has labels of these sizes. */
+    private static byte[] question(int count, int... labels) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(new byte[] {0, 0, 0, 0, (byte) (count >> 8), (byte) count, 0, 0, 0, 0, 0, 0},
+                0, 12);
+        for (int size : labels) {
+            out.write(size);
+            for (int i = 0; i < size; i++) {
+                out.write('a');
+            }
+        }
+        out.write(new byte[] {0, 0, 1, 0, 1}, 0, 5);
+        return out.toByteArray();
+    }
+
+    private static void assertRefused(String why, byte[] packet) {
+        try {
+            parse(packet);
+            fail("Should have thrown");
+        } catch (IOException expected) {
+            assertEquals(why, expected.getMessage());
+        }
+    }
+
+    @Test
+    public void keepsToTheLimitsOfDns() throws Exception {
+        parse(question(1, 63, 63, 63, 61)); // 255 bytes with the sizes and the end.
+        assertRefused("The name is too long", question(1, 63, 63, 63, 62));
+        assertRefused("The name is too long", question(1, 64));
+        assertRefused("The name is too long", question(1, 191));
+        assertRefused("Too many records", question(501, 1));
+        assertRefused("Truncated packet", question(500, 1));
+        assertRefused("Too many records", new byte[] {0, 0, (byte) 0x84, 0, 0, 0, 1, (byte) 0xf5,
+            0, 0, 0, 0});
+        assertRefused("Truncated packet", new byte[] {0, 0, (byte) 0x84, 0, 0, 0, 1, (byte) 0xf4,
+            0, 0, 0, 0});
+        // A question can list any number of answers it already has. They aren't read.
+        byte[] query = MdnsMessage.query(HOST);
+        query[6] = 2;
+        assertEquals(1, parse(query).questions.size());
     }
 
     @Test(expected = IOException.class, timeout = 5_000)
@@ -67,7 +116,7 @@ public class MdnsMessageTest {
                 bad[random.nextInt(bad.length)] = (byte) random.nextInt();
             }
             try {
-                MdnsMessage.parse(bad, random.nextInt(bad.length + 1));
+                MdnsMessage.parse(bad, random.nextInt(bad.length + 1), HOST);
             } catch (IOException expected) {
                 // Anything else fails the test.
             }
