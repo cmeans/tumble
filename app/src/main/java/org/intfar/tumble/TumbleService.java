@@ -58,6 +58,8 @@ public final class TumbleService extends Service
     private static final String SAVED_PREFERENCES = "saved";
     private static final String SAVED = "state";
     private static final long SAVE_EVERY_MS = 60_000;
+    /** How often to try again to open the REST port, or to wake the shared sensors. */
+    private static final long RETRY_MS = 60_000;
     private static final long MAX_STOP_MS = 2_000;
     private static final long WINDOW_MS = 2_000;
     private static final int WINDOWS_PER_LOG_LINE = 5;
@@ -85,6 +87,7 @@ public final class TumbleService extends Service
     private String responderName = "";
     private HttpServer server;
     private int serverPort;
+    private long serverTriedAt;
     private volatile String serverError = "";
     private long lastCheckIn;
     private String checkedInTo;
@@ -93,6 +96,12 @@ public final class TumbleService extends Service
     private boolean savedForGood;
     private double logTotal;
     private int logWindows;
+    private int logLevels;
+    private volatile boolean hasAccelerometer = true;
+    /** When the shared sensors were last started again, or 0 if they never were. */
+    private long sensorsRestartedAt;
+    /** Held from a change until its message is queued, so messages leave in order. */
+    private final Object ordering = new Object();
 
     /** Starts monitoring, now and after every reboot. */
     public static void start(Context context) {
@@ -187,6 +196,7 @@ public final class TumbleService extends Service
         multicastLock.release();
         wifiLock.release();
         cpuLock.release();
+        Notifications.remove(this);
         super.onDestroy();
     }
 
@@ -267,9 +277,12 @@ public final class TumbleService extends Service
         SensorManager manager = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         manager.unregisterListener(this);
-        if (accelerometer == null
-                || !manager.registerListener(this, accelerometer, SAMPLE_PERIOD_US, handler)) {
-            Log.e(TAG, "This phone has no usable accelerometer");
+        hasAccelerometer = accelerometer != null;
+        if (accelerometer == null) {
+            Log.e(TAG, "This phone has no accelerometer");
+        } else if (!manager.registerListener(
+                this, accelerometer, SAMPLE_PERIOD_US, handler)) {
+            Log.e(TAG, "The accelerometer didn't start");
         }
     }
 
@@ -286,48 +299,72 @@ public final class TumbleService extends Service
     private void tick() {
         handler.postDelayed(this::tick, WINDOW_MS);
         long now = SystemClock.elapsedRealtime();
-        boolean changed = monitor.tick(now, settings);
-        if (!monitor.sensorOk()) {
-            // Some phones stop the sensor when the screen turns off, but start it
-            // again for an app that asks while it's off.
-            startAccelerometer();
-            sensors.restart(handler);
+        boolean changed;
+        synchronized (ordering) {
+            changed = monitor.tick(now, settings);
+            if (changed) {
+                MachineState state = monitor.state();
+                webhook.sendEvent(message(state.wireName()));
+                Notifications.update(this, getString(stateText(state)));
+            }
         }
+        keepSensorsGoing(now);
         writeLog(changed);
         if (changed) {
-            MachineState state = monitor.state();
-            webhook.sendEvent(message(state.wireName()));
             saveState(false);
             lastCheckIn = now;
-            Notifications.update(this, getString(stateText(state)));
         } else if (now - lastCheckIn >= settings.checkInSeconds() * 1000L) {
             checkIn();
         }
         if (now - lastSave >= SAVE_EVERY_MS) {
             saveState(false);
         }
+        if (server == null && settings.restEnabled() && now - serverTriedAt >= RETRY_MS) {
+            // Another app may have let go of the port.
+            startServer(settings.restPort());
+        }
+    }
+
+    private void keepSensorsGoing(long now) {
+        if (!monitor.sensorOk() && hasAccelerometer) {
+            // Some phones stop the sensor when the screen turns off, but start it
+            // again for an app that asks while it's off.
+            startAccelerometer();
+            // The others probably stopped too. They lose their readings, so not every time.
+            if (sensorsRestartedAt == 0 || now - sensorsRestartedAt >= RETRY_MS) {
+                sensors.restart(handler);
+                sensorsRestartedAt = now;
+            }
+        }
     }
 
     private void writeLog(boolean flush) {
-        logTotal += monitor.levelMg();
+        if (monitor.sensorOk()) {
+            logTotal += monitor.levelMg();
+            logLevels++;
+        }
         logWindows++;
         if (logWindows < WINDOWS_PER_LOG_LINE && !flush) {
             return;
         }
         try {
-            log.append(System.currentTimeMillis(), logTotal / logWindows, monitor.state());
+            log.append(System.currentTimeMillis(),
+                    logLevels == 0 ? Double.NaN : logTotal / logLevels, monitor.state());
         } catch (IOException e) {
             Log.w(TAG, "Could not write the log", e);
         }
         logTotal = 0;
         logWindows = 0;
+        logLevels = 0;
     }
 
     private void checkIn() {
         lastCheckIn = SystemClock.elapsedRealtime();
         checkedInTo = settings.webhookUrl();
         announcedInterval = settings.checkInSeconds();
-        webhook.sendCheckIn(message("check_in"));
+        synchronized (ordering) {
+            webhook.sendCheckIn(message("check_in"));
+        }
     }
 
     @Override
@@ -373,6 +410,7 @@ public final class TumbleService extends Service
     }
 
     private void startServer(int port) {
+        serverTriedAt = SystemClock.elapsedRealtime();
         try {
             server = new HttpServer(port, new Api(this));
             serverPort = port;
@@ -404,6 +442,10 @@ public final class TumbleService extends Service
 
     public Monitor monitor() {
         return monitor;
+    }
+
+    public boolean hasAccelerometer() {
+        return hasAccelerometer;
     }
 
     /** Why REST isn't running although it's switched on, or an empty string. */
@@ -478,14 +520,18 @@ public final class TumbleService extends Service
 
     @Override
     public void sendTest() {
-        webhook.sendTest(message("test"));
+        synchronized (ordering) {
+            webhook.sendTest(message("test"));
+        }
     }
 
     @Override
     public void reset() {
-        monitor.reset(SystemClock.elapsedRealtime());
-        Notifications.update(this, getString(R.string.state_idle));
-        webhook.sendEvent(message("reset"));
+        synchronized (ordering) {
+            monitor.reset(SystemClock.elapsedRealtime());
+            Notifications.update(this, getString(R.string.state_idle));
+            webhook.sendEvent(message("reset"));
+        }
         saveSoon();
     }
 

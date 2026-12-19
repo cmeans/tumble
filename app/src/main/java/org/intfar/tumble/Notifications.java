@@ -43,6 +43,12 @@ final class Notifications {
                 .build();
     }
 
+    /** Removes it, in case it was updated after Android had already done that. */
+    static void remove(Context context) {
+        ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE))
+                .cancel(ONGOING_ID);
+    }
+
     static void update(Context context, String text) {
         NotificationManager manager =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);

@@ -20,6 +20,13 @@ public class LevelLogTest {
     }
 
     @Test
+    public void leavesOutALevelItDoesNotHave() throws Exception {
+        LevelLog log = new LevelLog(folder.getRoot(), 1000);
+        log.append(0, Double.NaN, MachineState.RUNNING);
+        assertTrue(new String(log.read(), Text.UTF_8).endsWith("\n1970-01-01T00:00:00Z,,running\n"));
+    }
+
+    @Test
     public void dropsTheOldestAndStaysSmall() throws Exception {
         LevelLog log = new LevelLog(folder.getRoot(), 1000);
         for (int i = 0; i < 500; i++) {

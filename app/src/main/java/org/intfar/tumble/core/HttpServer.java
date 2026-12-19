@@ -27,6 +27,7 @@ public final class HttpServer {
     static final int MAX_BODY_BYTES = 16 * 1024;
     private static final int READ_TIMEOUT_MS = 5_000;
     private static final long REQUEST_TIMEOUT_MS = 10_000;
+    private static final int REFUSAL_TIMEOUT_MS = 100;
 
     private static final class BadRequest extends Exception {
         private static final long serialVersionUID = 1L;
@@ -83,12 +84,26 @@ public final class HttpServer {
                 try {
                     workers.execute(() -> serve(client));
                 } catch (RejectedExecutionException e) {
-                    client.close();
+                    refuse(client);
                 }
             } catch (IOException e) {
                 // Closed by stop(), or one connection failed. Don't spin if it repeats.
                 pause();
             }
+        }
+    }
+
+    /** Says that too many are waiting. Everyone else waits for this, so it's brief. */
+    private static void refuse(Socket client) throws IOException {
+        try (Socket connection = client) {
+            connection.setSoTimeout(REFUSAL_TIMEOUT_MS);
+            write(connection.getOutputStream(),
+                    Response.error(503, "Too many requests at once. Try again."));
+            connection.shutdownOutput();
+            // Closing with a request still unread could discard the answer.
+            connection.getInputStream().read(new byte[MAX_HEAD_BYTES]);
+        } catch (SocketTimeoutException ignored) {
+            // It sent nothing.
         }
     }
 

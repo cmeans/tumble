@@ -15,12 +15,21 @@ curl -H "Authorization: Bearer $TOKEN" http://tumble.local:8080/status
 | `PUT /settings` | Changes some or all of them |
 | `GET /sensors` | Every sensor the phone has, with readings from the shared ones |
 | `GET /sensors/{key}` | One shared sensor |
-| `GET /log` | Past shaking levels as CSV, one line every 10 seconds |
+| `GET /log` | Past shaking levels as CSV, one line every 10 seconds. The level is empty while the sensor has stopped |
 | `POST /test` | Sends a `test` event to the webhook, or answers 400 if there's no `webhook_url` |
 | `POST /reset` | Forgets the last run and goes back to `idle` |
 
 Answers are JSON, except for the log. Errors look like `{"error": "what went wrong"}`,
-with status 400 (bad value), 401 (missing or wrong token), 404 or 405.
+with one of these statuses:
+
+- 400: a bad value or request
+- 401: a missing or wrong token
+- 404 or 405: no such path, or not with that method
+- 408: the request took too long to arrive
+- 411: the body was sent in chunks, without a `Content-Length`
+- 413 or 431: the body or the headers are too long
+- 500: something went wrong on the phone
+- 503: too many requests at once, so try again
 
 ## Status
 

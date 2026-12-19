@@ -25,6 +25,7 @@ public final class LevelLog {
         this.maxBytes = maxBytes;
     }
 
+    /** @param levelMg the level, or NaN if the sensor gave none */
     public synchronized void append(long wallClock, double levelMg, MachineState state)
             throws IOException {
         if (current.length() >= maxBytes) {
@@ -33,8 +34,8 @@ public final class LevelLog {
                 throw new IOException("Could not rotate " + current);
             }
         }
-        String line = String.format(Locale.ROOT, "%s,%.1f,%s\n",
-                Timestamps.iso(wallClock), levelMg, state.wireName());
+        String level = Double.isNaN(levelMg) ? "" : String.format(Locale.ROOT, "%.1f", levelMg);
+        String line = Timestamps.iso(wallClock) + "," + level + "," + state.wireName() + "\n";
         try (FileOutputStream out = new FileOutputStream(current, true)) {
             out.write(line.getBytes(Text.UTF_8));
         }

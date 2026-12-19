@@ -6,7 +6,9 @@ import static org.junit.Assert.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -216,5 +218,24 @@ public class HttpServerTest {
             assertStatus(200, call("GET", "/status", ""));
             assertEquals('H', silent.getInputStream().read());
         }
+    }
+
+    @Test
+    public void tellsClientsWhenThereAreTooMany() throws Exception {
+        List<Socket> silent = new ArrayList<>();
+        try {
+            for (int i = 0; i < 12; i++) {
+                silent.add(new Socket("127.0.0.1", server.port()));
+            }
+            assertStatus(503, call("GET", "/status", ""));
+        } finally {
+            for (Socket socket : silent) {
+                socket.close();
+            }
+        }
+        for (int i = 0; i < 100 && !call("GET", "/status", "").contains(" 200 "); i++) {
+            Thread.sleep(20);
+        }
+        assertStatus(200, call("GET", "/status", ""));
     }
 }
