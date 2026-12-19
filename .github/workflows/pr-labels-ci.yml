@@ -38,6 +38,7 @@ jobs:
       && github.event.workflow_run.event == 'pull_request'
       && contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # Two completions for the same commit (a re-run) are handled one at a time.
     concurrency:
       group: pr-labels-ci-${{ github.event.workflow_run.head_sha }}
@@ -86,14 +87,16 @@ jobs:
             exit 0
           fi
 
+          # Add the new label before removing Awaiting CI: if either call
+          # fails, Awaiting CI is still there and re-running the job recovers.
           if [ "$CONCLUSION" = "success" ]; then
             REMOVE="Awaiting CI"
             if echo "$LABELS" | grep -qx "CI Failed"; then
               REMOVE="Awaiting CI,CI Failed"
             fi
-            gh pr edit "$PR" --repo "$REPO" --remove-label "$REMOVE"
             gh pr edit "$PR" --repo "$REPO" --add-label "Ready for QA"
+            gh pr edit "$PR" --repo "$REPO" --remove-label "$REMOVE"
           else
-            gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
             gh pr edit "$PR" --repo "$REPO" --add-label "CI Failed"
+            gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
           fi

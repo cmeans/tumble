@@ -36,6 +36,7 @@ jobs:
       && !github.event.pull_request.draft
       && contains(fromJSON('["opened","synchronize","ready_for_review"]'), github.event.action)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pull-requests: write
       statuses: write  # QA Gate reset, below
@@ -164,6 +165,7 @@ jobs:
       && github.event.action == 'unlabeled'
       && github.event.label.name == 'Dev Active'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pull-requests: write
       actions: read
@@ -226,6 +228,7 @@ jobs:
       && github.event.action == 'converted_to_draft'
       && contains(github.event.pull_request.labels.*.name, 'Ready for QA')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Remove Ready for QA
         env:
@@ -243,6 +246,7 @@ jobs:
       && github.event.action == 'labeled'
       && contains(fromJSON('["Ready for QA","QA Active","Dev Active","Ready for QA Signoff","QA Failed","QA Approved"]'), github.event.label.name)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Clean up stale labels
         env:

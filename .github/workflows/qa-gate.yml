@@ -5,8 +5,9 @@ name: QA Gate
 # label's removal (pr-labels.yml's on-push also posts pending when it removes
 # the label after a push, mcp-instructions-canary#8). Require "QA Gate" (not the job's own "qa-approved" check)
 # in main's ruleset to make the label a merge gate. Only the maintainer
-# applies QA Approved by convention; this workflow doesn't check who added it
-# (the ruleset's required approval still applies).
+# applies QA Approved by convention; this workflow doesn't check who added it.
+# Anyone who can add labels can turn the gate green unless the ruleset also
+# requires an approving review.
 #
 # Copied from cmeans/mcp-instructions-canary, which adapted cmeans/mcp-synology's version (with its #217 fix: a new commit
 # always resets the gate), plus:
@@ -23,8 +24,9 @@ name: QA Gate
 # again after posting.
 #
 # Fork PRs get a read-only token, so the job skips them (as pr-labels.yml
-# does) and the required check stays missing until a maintainer posts it by
-# hand or bypasses the ruleset.
+# does) and the required check stays missing. Posting the status by hand
+# doesn't help if the ruleset accepts it only from GitHub Actions. Move the
+# commits to a branch in this repository, or bypass the ruleset.
 on:
   pull_request:
     branches: [main]
@@ -38,6 +40,7 @@ jobs:
   qa-approved:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Set QA status
         env:
