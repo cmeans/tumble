@@ -108,7 +108,7 @@ automation:
       - trigger: template
         id: The phone has stopped checking in.
         # When a check-in is 10 minutes late.
-        value_template: >-
+        value_template: &late >-
           {{ now() - as_datetime(states('sensor.tumble_last_seen'), now())
              > timedelta(minutes=10, seconds=state_attr(
                  'sensor.tumble_last_seen', 'check_in_seconds') | int(300)) }}
@@ -121,10 +121,53 @@ automation:
         id: The phone's motion sensor has stopped.
         entity_id: binary_sensor.tumble_sensor_problem
         to: "on"
-        for:
-          minutes: 10
+        for: "00:10:00"
     actions:
       - action: script.tumble_notify
         data:
           title: Tumble
           message: "{{ trigger.id }}"
+
+  # The alerts above need something to go wrong while Home Assistant runs. These two are for
+  # what was already wrong when it started.
+  - id: tumble_silent_at_start
+    alias: "Tumble: already silent when Home Assistant started"
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: *late
+    actions:
+      # Give the phone time for its next check-in, or to try again, which it does at least
+      # every 5 minutes. After a power cut, Home Assistant may have forgotten the last one.
+      - delay:
+          seconds: >-
+            {{ 60 + [300, state_attr('sensor.tumble_last_seen', 'check_in_seconds')
+                     | int(300)] | max }}
+      - condition: template
+        value_template: *late
+      - action: script.tumble_notify
+        data:
+          title: Tumble
+          message: The phone has stopped checking in.
+
+  - id: tumble_sensor_stopped_at_start
+    alias: "Tumble: motion sensor already stopped when Home Assistant started"
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.tumble_sensor_problem
+        state: "on"
+    actions:
+      - delay: "00:10:10"
+      - condition: state
+        entity_id: binary_sensor.tumble_sensor_problem
+        state: "on"
+        for: "00:10:00"
+      - action: script.tumble_notify
+        data:
+          title: Tumble
+          message: The phone's motion sensor has stopped.
