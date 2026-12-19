@@ -30,7 +30,11 @@ Shaking is measured in mg, thousandths of a g. A still phone reads up to about 1
 
 1. Put the phone where it stays cool and can't slide off, and plug it in.
 2. Start the dryer and wait a minute.
-3. Tap **Set from current shaking**.
+3. Tap **Set from current shaking**. If it still says there's too little shaking after
+   another minute, move the phone to a spot that shakes more.
+
+If you set it by hand, keep it well above what the phone reads when the machine is off.
+Otherwise the load never finishes.
 
 By default, a load is running after 2 minutes of shaking and done after 5 minutes of
 stillness. Raise the second one if your dryer pauses for longer mid-cycle. `GET /log`

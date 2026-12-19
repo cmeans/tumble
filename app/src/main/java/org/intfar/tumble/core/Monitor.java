@@ -17,6 +17,7 @@ public final class Monitor {
     private final LinkedList<Double> recent = new LinkedList<>();
     private final ActivityDetector detector;
     private double level;
+    private long lastLevelAt;
     private boolean sensorOk = true;
 
     public Monitor(long now) {
@@ -33,6 +34,10 @@ public final class Monitor {
      * @return true if the state changed
      */
     public synchronized boolean tick(long now, Settings settings) {
+        if (now - lastLevelAt > ActivityDetector.MAX_GAP_MS) {
+            // Levels from before a hole like this say nothing about the machine now.
+            recent.clear();
+        }
         sensorOk = meter.count() >= MIN_SAMPLES;
         double drained = meter.drainMg();
         if (!sensorOk) {
@@ -41,6 +46,7 @@ public final class Monitor {
             return false;
         }
         level = drained;
+        lastLevelAt = now;
         recent.addLast(level);
         if (recent.size() > RECENT_LEVELS) {
             recent.removeFirst();
@@ -69,7 +75,7 @@ public final class Monitor {
         return detector.since();
     }
 
-    /** Levels from about the last minute, oldest first. */
+    /** Levels from about the last minute, oldest first. Forgotten once the sensor stops. */
     public synchronized List<Double> recentLevels() {
         return new ArrayList<>(recent);
     }
