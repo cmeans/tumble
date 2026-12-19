@@ -7,9 +7,10 @@ finishes, and tells [Home Assistant](https://www.home-assistant.io/) or any othe
 server that accepts a webhook. It helps where watching power use doesn't, and it works
 for anything that shakes while it runs: washers, pumps, fans, compressors.
 
-- **Runs by itself.** Everything happens on the phone. It resumes after a reboot, and
-  keeps up to 50 events until they're delivered. If it was off for more than an hour, it
-  starts over, without the load or events from before.
+- **Runs by itself.** Everything happens on the phone. It resumes after a reboot
+  if the phone has no screen lock, and keeps up to 50 events until they're delivered. If
+  it was off for more than an hour, it starts over, without the load or events from
+  before.
 - **Made for old phones.** Android 4.1 and later, no Google account, no dependencies,
   and an APK of about 100 KB.
 - **Adjustable from anywhere at home.** Use the phone's screen or the
@@ -22,7 +23,10 @@ for anything that shakes while it runs: washers, pumps, fans, compressors.
 2. Install it with `adb install`, or open it on the phone after allowing unknown
    sources.
 3. Open Tumble. It starts monitoring right away.
-4. [Connect Home Assistant](docs/home-assistant.md), or put another server's address in
+4. Turn off the phone's screen lock (PIN, pattern or password). With one, many phones
+   don't let Tumble start after a restart until someone unlocks them. Without one, anyone
+   holding the phone can [read its token](SECURITY.md).
+5. [Connect Home Assistant](docs/home-assistant.md), or put another server's address in
    **Settings**. It gets [plain JSON](docs/api.md#webhook-messages).
 
 ## Set the trigger level
@@ -34,11 +38,14 @@ Shaking is measured in mg, thousandths of a g. A still phone reads up to about 1
 3. Tap **Set from current shaking**. If it still says there's too little shaking after
    another minute, move the phone to a spot that shakes more.
 
-If you set it by hand, keep it well above what the phone reads when the machine is off.
-Otherwise the load never finishes.
+Do this again whenever you move the phone: another spot can shake much less, and then
+loads go unnoticed. If you set the level by hand, keep it well above what the phone
+reads when the machine is off. Otherwise the load never finishes.
 
 By default, a load is running after 2 minutes of shaking and done after 5 minutes of
-stillness. Raise the second one if your dryer pauses for longer mid-cycle. `GET /log`
+stillness. Both allow for a few odd moments: 80% of the time is enough, so 4 minutes of
+stillness can already end a load. If your dryer pauses mid-cycle, set the stillness time
+to at least 1.5 times the longest pause, or more if pauses come close together. `GET /log`
 gives you a CSV of past levels if you'd like to see a whole load.
 
 > [!WARNING]

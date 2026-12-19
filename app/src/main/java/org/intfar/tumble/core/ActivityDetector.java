@@ -8,8 +8,8 @@ import java.util.Deque;
  *
  * <p>Single levels are noisy: someone bumps the machine, the drum pauses to change
  * direction, or it tumbles for a few seconds now and then once a cycle is over. So
- * each decision looks at a whole period. The machine is running when most of the
- * start period was shaking, and done when nearly all of the stop period was still.
+ * each decision looks at a whole period. The machine is running when at least 80%
+ * of the start period was shaking, and done when at least 80% of the stop period was still.
  *
  * <p>Times are milliseconds from any clock that never goes backwards.
  */

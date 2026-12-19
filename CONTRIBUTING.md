@@ -38,9 +38,9 @@ know is called `type_<number>`. To give it a name and unit, add a line to
 then shows up on the Sensors screen, in `GET /sensors`, and in check-ins once it's
 ticked.
 
-Please keep it that way: nothing is shared until the owner ticks it. A source that needs
-a new permission, or that could reveal who is home or what they're saying, needs an
-issue first.
+Please keep it that way: nothing new is shared until the owner ticks it. (Only the
+shaking level, battery and Wi-Fi signal always are.) A source that needs a new permission,
+or that could reveal who is home or what they're saying, needs an issue first.
 
 ## Add a setting
 

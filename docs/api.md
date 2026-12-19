@@ -74,6 +74,10 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" \
 | `host_name` | Up to 50 letters, digits or hyphens | `tumble` |
 | `webhook_url` | A full `http` or `https` URL, or empty | Empty |
 
+A load is done once the phone was still for 80% of `stop_seconds`, so set it to at least
+1.5 times the longest pause mid-cycle, or more if pauses come close together.
+`start_seconds` works the same way for shaking.
+
 Keep `threshold_mg` well above what the phone reads when the machine is off, which is up
 to about 10 mg. Otherwise a load never finishes.
 
