@@ -32,7 +32,16 @@ public final class Outbox {
     }
 
     private final Deque<Message> waiting = new ArrayDeque<>();
+    private final long firstRetryMs;
     private int failures;
+
+    public Outbox() {
+        this(FIRST_RETRY_MS);
+    }
+
+    Outbox(long firstRetryMs) {
+        this.firstRetryMs = firstRetryMs;
+    }
 
     /** Adds something that must arrive, even if late. */
     public synchronized void addEvent(String body) {
@@ -64,7 +73,7 @@ public final class Outbox {
     /** How long to wait before trying again after a failure. */
     public synchronized long retryDelayMs() {
         int doublings = Math.min(Math.max(failures - 1, 0), 10);
-        return Math.min(FIRST_RETRY_MS << doublings, MAX_RETRY_MS);
+        return Math.min(firstRetryMs << doublings, MAX_RETRY_MS);
     }
 
     /**

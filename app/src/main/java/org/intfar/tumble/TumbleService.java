@@ -31,6 +31,7 @@ import org.intfar.tumble.core.Setting;
 import org.intfar.tumble.core.Settings;
 import org.intfar.tumble.core.ThresholdAdvisor;
 import org.intfar.tumble.core.Timestamps;
+import org.intfar.tumble.core.Webhook;
 import org.intfar.tumble.sensors.BatterySource;
 import org.intfar.tumble.sensors.Reading;
 import org.intfar.tumble.sensors.SensorHub;

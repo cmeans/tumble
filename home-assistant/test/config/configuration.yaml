@@ -1,0 +1,12 @@
+# The smallest Home Assistant that can run tumble.yaml. run.py fills in the units.
+homeassistant:
+  unit_system: !secret units
+  packages:
+    tumble: !include tumble.yaml
+http:
+webhook:
+logger:
+  default: warning
+notify:
+  - platform: capture
+    name: notify
