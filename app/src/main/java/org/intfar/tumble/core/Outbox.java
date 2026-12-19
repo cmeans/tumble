@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Messages waiting to reach the webhook, in order.
@@ -92,6 +95,31 @@ public final class Outbox {
         }
     }
 
+    /** The events and tests that are waiting. A new check-in will say more than an old one. */
+    synchronized JSONArray undelivered() throws JSONException {
+        JSONArray saved = new JSONArray();
+        for (Message message : waiting) {
+            if (message.kind != Kind.CHECK_IN) {
+                saved.put(new JSONObject()
+                        .put("kind", message.kind.name()).put("body", message.body));
+            }
+        }
+        return saved;
+    }
+
+    /** Adds what {@link #undelivered} returned, skipping anything it can't read. */
+    synchronized void restore(JSONArray saved) {
+        for (int i = 0; i < saved.length(); i++) {
+            try {
+                JSONObject message = saved.getJSONObject(i);
+                add(new Message(message.getString("body"),
+                        Kind.valueOf(message.getString("kind"))));
+            } catch (JSONException | IllegalArgumentException ignored) {
+                // Saved by another version.
+            }
+        }
+    }
+
     /** Forgets everything that's waiting. */
     public synchronized void clear() {
         waiting.clear();
@@ -116,8 +144,10 @@ public final class Outbox {
     /**
      * Sends everything that's waiting, stopping at the first failure. Call it from one
      * thread at a time; messages can be added from others meanwhile.
+     *
+     * @param onDelivered called after each one that arrived
      */
-    public void deliver(Transport transport) throws IOException {
+    public void deliver(Transport transport, Runnable onDelivered) throws IOException {
         Message next;
         while ((next = startNext()) != null) {
             try {
@@ -134,6 +164,7 @@ public final class Outbox {
                 sending = null;
                 waiting.remove(next);
             }
+            onDelivered.run();
         }
     }
 

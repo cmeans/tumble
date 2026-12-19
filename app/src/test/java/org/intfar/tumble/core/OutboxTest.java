@@ -15,11 +15,15 @@ public class OutboxTest {
     private final Outbox outbox = new Outbox();
     private final List<String> sent = new ArrayList<>();
 
+    private void deliver() throws IOException {
+        outbox.deliver(sent::add, () -> { });
+    }
+
     private void failOnce() {
         try {
             outbox.deliver(message -> {
                 throw new IOException("offline");
-            });
+            }, () -> { });
             fail("Should have thrown");
         } catch (IOException expected) {
             // The webhook is unreachable.
@@ -32,7 +36,7 @@ public class OutboxTest {
         failOnce();
         outbox.addEvent("done");
         failOnce();
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals(Arrays.asList("running", "done"), sent);
         assertEquals(0, outbox.size());
     }
@@ -42,7 +46,7 @@ public class OutboxTest {
         outbox.addCheckIn("old");
         outbox.addEvent("done");
         outbox.addCheckIn("new");
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals(Arrays.asList("done", "new"), sent);
     }
 
@@ -58,7 +62,7 @@ public class OutboxTest {
             failOnce();
         }
         assertEquals(300_000, outbox.retryDelayMs());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals(5_000, outbox.retryDelayMs());
     }
 
@@ -74,14 +78,14 @@ public class OutboxTest {
                         throw new IllegalArgumentException("port out of range");
                     }
                     throw new AssertionError("getsockname failed");
-                });
+                }, () -> { });
             } catch (IllegalArgumentException | AssertionError expected) {
                 thrown = true; // Old Android does both.
             }
             assertTrue(thrown);
         }
         assertEquals(10_000, outbox.retryDelayMs());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals(Arrays.asList("done"), sent);
     }
 
@@ -96,7 +100,7 @@ public class OutboxTest {
         addEvents(Outbox.MAX_WAITING + 2);
         assertEquals(Outbox.MAX_WAITING, outbox.size());
         assertEquals(2, outbox.dropped());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals("event 2", sent.get(0));
         assertEquals("event " + (Outbox.MAX_WAITING + 1), sent.get(sent.size() - 1));
     }
@@ -109,7 +113,7 @@ public class OutboxTest {
         }
         assertEquals(Outbox.MAX_WAITING, outbox.size());
         assertEquals(Outbox.MAX_WAITING + 1, outbox.dropped());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals("done", sent.get(0));
         assertEquals("test " + (2 * Outbox.MAX_WAITING - 1), sent.get(sent.size() - 1));
     }
@@ -119,7 +123,7 @@ public class OutboxTest {
         addEvents(Outbox.MAX_WAITING);
         outbox.addCheckIn("now");
         assertEquals(0, outbox.dropped());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals(Outbox.MAX_WAITING, sent.size());
         assertEquals("event 0", sent.get(0));
         assertFalse(sent.contains("now"));
@@ -133,7 +137,7 @@ public class OutboxTest {
         assertEquals(0, outbox.dropped());
         outbox.addEvent("done");
         assertEquals(1, outbox.dropped());
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals("event 0", sent.get(0));
         assertEquals("done", sent.get(sent.size() - 1));
         assertEquals(Outbox.MAX_WAITING, sent.size());
@@ -157,12 +161,12 @@ public class OutboxTest {
             outbox.deliver(message -> {
                 outbox.addEvent("last");
                 throw new IOException("offline");
-            });
+            }, () -> { });
             fail("Should have thrown");
         } catch (IOException expected) {
             // The webhook is unreachable.
         }
-        outbox.deliver(sent::add);
+        deliver();
         assertEquals("event 0", sent.get(0));
         assertEquals("last", sent.get(sent.size() - 1));
         assertEquals(Outbox.MAX_WAITING, sent.size());
@@ -176,7 +180,7 @@ public class OutboxTest {
                 addEvents(Outbox.MAX_WAITING);
             }
             sent.add(message);
-        });
+        }, () -> { });
         assertEquals(1, outbox.dropped());
         assertEquals("first", sent.get(0));
         assertEquals("event 1", sent.get(1));

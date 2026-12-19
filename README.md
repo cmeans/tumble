@@ -8,7 +8,8 @@ server that accepts a webhook. It helps where watching power use doesn't, and it
 for anything that shakes while it runs: washers, pumps, fans, compressors.
 
 - **Runs by itself.** Everything happens on the phone. It resumes after a reboot, and
-  keeps up to 50 events until they're delivered.
+  keeps up to 50 events until they're delivered. If it was off for more than an hour, it
+  starts over, without the load or events from before.
 - **Made for old phones.** Android 4.1 and later, no Google account, no dependencies,
   and an APK of about 100 KB.
 - **Adjustable from anywhere at home.** Use the phone's screen or the

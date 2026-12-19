@@ -46,6 +46,12 @@ public final class ActivityDetector {
         return since;
     }
 
+    /** Continues from an earlier state. Call it before the first level. */
+    public void restore(MachineState earlier, long earlierSince) {
+        state = earlier;
+        since = earlierSince;
+    }
+
     /**
      * Feeds in one level.
      *

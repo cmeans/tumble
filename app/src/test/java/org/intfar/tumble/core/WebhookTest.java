@@ -40,8 +40,10 @@ public class WebhookTest {
 
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
     private final Outbox outbox = new Outbox(20);
-    private final Webhook webhook = new Webhook(outbox);
+    private final AtomicInteger changes = new AtomicInteger();
+    private final Webhook webhook = new Webhook(outbox, changes::incrementAndGet);
     private volatile int answer = 200;
+    private volatile Runnable beforeAnswer = () -> { };
     private volatile String connection = "";
     private ServerSocket server;
 
@@ -82,6 +84,7 @@ public class WebhookTest {
         }
         byte[] body = new byte[length];
         in.readFully(body);
+        beforeAnswer.run();
         received.add(first[0] + " " + first[1] + " " + type + " "
                 + new String(body, Text.UTF_8));
         socket.getOutputStream().write(("HTTP/1.1 " + answer + " Test\r\n"
@@ -245,6 +248,46 @@ public class WebhookTest {
         assertEquals("getsockname failed", webhook.lastError());
         webhook.setUrl(url());
         assertEquals(request("1"), next());
+    }
+
+    @Test
+    public void saysWhenTheWaitingMessagesChange() throws Exception {
+        webhook.setUrl(url());
+        assertEquals(0, changes.get());
+        webhook.sendEvent("1");
+        next();
+        waitUntilEmpty();
+        for (int i = 0; i < 1000 && changes.get() < 2; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(2, changes.get()); // Added, delivered.
+        answer = 500;
+        webhook.sendTest("2");
+        assertEquals(3, changes.get());
+        webhook.setUrl("");
+        assertEquals(4, changes.get());
+    }
+
+    @Test
+    public void sendsWhatItRestoredAtOnce() throws Exception {
+        Outbox earlier = new Outbox();
+        earlier.addEvent("done");
+        webhook.setUrl(url());
+        Thread.sleep(100); // Setting the URL also looks for something to send.
+        webhook.restore(earlier.undelivered());
+        assertEquals(request("done"), next());
+    }
+
+    @Test
+    public void sendsNothingMoreOnceStopped() throws Exception {
+        beforeAnswer = webhook::stop;
+        webhook.setUrl(url());
+        for (int i = 0; i < 10; i++) {
+            webhook.sendEvent("event " + i);
+        }
+        assertEquals(request("event 0"), next());
+        assertNull(received.poll(300, TimeUnit.MILLISECONDS));
+        assertEquals(9, webhook.waiting());
     }
 
     @Test
