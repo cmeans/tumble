@@ -95,6 +95,13 @@ public class WebhookTest {
         return received.poll(10, TimeUnit.SECONDS);
     }
 
+    /** Setting the URL and adding each event also try once, so this waits for more than that. */
+    private void assertRetries(String body) throws InterruptedException {
+        for (int i = 0; i < 5; i++) {
+            assertEquals(request(body), next());
+        }
+    }
+
     private void waitUntilEmpty() throws InterruptedException {
         for (int i = 0; i < 1000 && webhook.waiting() > 0; i++) {
             Thread.sleep(10);
@@ -118,6 +125,8 @@ public class WebhookTest {
         webhook.sendEvent("2");
         assertFalse(webhook.isConfigured());
         assertNull(received.poll(100, TimeUnit.MILLISECONDS));
+        assertEquals(2, webhook.waiting());
+        assertEquals("", webhook.lastError());
         webhook.setUrl(url());
         assertEquals(request("1"), next());
         assertEquals(request("2"), next());
@@ -129,14 +138,13 @@ public class WebhookTest {
         webhook.setUrl(url());
         webhook.sendEvent("1");
         webhook.sendEvent("2");
-        assertEquals(request("1"), next());
-        assertEquals(request("1"), next());
+        assertRetries("1");
         assertTrue(webhook.lastError(), webhook.lastError().contains("500"));
         assertEquals(0, webhook.lastSuccess());
 
         answer = 204;
         String request = next();
-        while (request("1").equals(request)) {
+        for (int i = 0; i < 5 && request("1").equals(request); i++) {
             request = next();
         }
         assertEquals(request("2"), request);
@@ -149,8 +157,7 @@ public class WebhookTest {
         answer = 302;
         webhook.setUrl(url());
         webhook.sendEvent("1");
-        assertEquals(request("1"), next());
-        assertEquals(request("1"), next());
+        assertRetries("1");
         assertEquals(1, webhook.waiting());
     }
 }

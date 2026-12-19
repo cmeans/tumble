@@ -13,6 +13,8 @@ import org.junit.Test;
 /**
  * Replays levels recorded on a real dryer: two loads, each followed by a short tumble
  * that keeps clothes from creasing. Neither tumble is a load of its own.
+ *
+ * <p>The recording has a level about every 10 seconds. The app makes one every 2.
  */
 public class RealLoadTest {
     private static final double FIRST_STOP = 1_057;

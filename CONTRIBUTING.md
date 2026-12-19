@@ -11,13 +11,14 @@ python3 home-assistant/test/run.py
 ```
 
 The second one tries `tumble.yaml` in a real Home Assistant and needs Docker or Podman.
-You only need it if you change that file or the webhook messages.
+You only need it if you change that file or the webhook messages. It sends its own copy
+of a message, so update the one in `run.py` to match yours.
 
 ## How the code is laid out
 
 | Package | What's in it |
 |---|---|
-| `org.intfar.tumble.core` | Detection, settings, REST and webhook delivery. No Android imports, so it's all unit tested. |
+| `org.intfar.tumble.core` | Detection, settings, REST and webhook delivery. No Android imports, so it can be unit tested. |
 | `org.intfar.tumble.sensors` | Extra readings the phone can share |
 | `org.intfar.tumble.ui` | The screens |
 | `org.intfar.tumble` | The service that connects everything |

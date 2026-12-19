@@ -21,6 +21,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
+# Dependabot doesn't update this one. Raise it by hand now and then.
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
 HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = (
@@ -30,6 +31,8 @@ ENGINE = (
 DONE = ["Dryer", "The dryer is done."]
 TEST = ["Tumble", "The test reached Home Assistant."]
 HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."]
+# Sent by an automation in config/configuration.yaml, not by tumble.yaml.
+PROBLEM = ["Test", "The sensor problem is on."]
 
 
 def engine(*arguments, check=True):
@@ -61,6 +64,7 @@ class HomeAssistant:
         raise SystemExit("Home Assistant didn't start:\n" + self.log())
 
     def send(self, event, state="idle", celsius=31, sensor_ok=True):
+        # Written by hand: keep it in step with TumbleService.message().
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         message = {
             "event": event,
@@ -112,6 +116,10 @@ def check(units):
             nonlocal failures
             before = len(ha.alerts())
             ha.send(**message)
+            deadline = time.monotonic() + 30
+            while len(ha.alerts()) - before < len(wanted) and time.monotonic() < deadline:
+                time.sleep(0.5)
+            # Long enough for an alert that shouldn't come.
             time.sleep(3)
             got = ha.alerts()[before:]
             ok = got == wanted
@@ -124,12 +132,15 @@ def check(units):
             print(f"FAIL {units}: the first message set off {early}")
         expect("a normal check-in is quiet", [], event="check_in")
         expect("a test sends one alert", [TEST], event="test")
+        expect("done without running first is quiet", [], event="check_in", state="done")
         expect("starting is quiet", [], event="running", state="running")
         expect("finishing sends one alert", [DONE], event="done", state="done")
         expect("staying done is quiet", [], event="check_in", state="done")
         expect("a warm battery is quiet", [], event="check_in", celsius=44)
         expect("a hot battery sends one alert", [HOT], event="check_in", celsius=46)
         expect("a battery that stays hot is quiet", [], event="check_in", celsius=47)
+        expect("a stopped motion sensor is a problem", [PROBLEM], event="check_in", sensor_ok=False)
+        expect("a working motion sensor is quiet", [], event="check_in")
         errors = [line for line in ha.log().splitlines() if " ERROR " in line]
         if errors:
             failures += 1
