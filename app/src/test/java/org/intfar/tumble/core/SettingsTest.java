@@ -47,7 +47,8 @@ public class SettingsTest {
         assertRefused(Setting.DEVICE_NAME, "", "  ", "a\nb",
                 "more than forty characters is too long for a name");
         assertRefused(Setting.WEBHOOK_URL, "homeassistant.local", "ftp://ha", "http://",
-                "http://user:pass@ha", "http://ha/#x", "http://h a");
+                "http://user:pass@ha", "http://ha/#x", "http://h a",
+                "http://ha:0", "http://ha:65536", "http://10.0.2.2:81230/api/webhook/x");
         assertRefused(Setting.HOST_NAME, "", "-tumble", "tumble-", "my dryer", "a.b", "tümble");
         assertRefused(Setting.REST_TOKEN, "", "short", "has spaces in the middle");
         assertRefused(Setting.REST_ENABLED, "yes", "");
@@ -69,7 +70,8 @@ public class SettingsTest {
     @Test
     public void keepsWebhookUrlsExactlyAsGiven() throws Exception {
         for (String url : new String[] {"http://ha:8123/api/webhook/" + ID,
-            "https://example.com/hook/", "http://node-red:1880/dryer?key=a%20b"}) {
+            "https://example.com/hook/", "http://ha:65535/",
+            "http://node-red:1880/dryer?key=a%20b"}) {
             assertEquals(url, Setting.WEBHOOK_URL.normalize(" " + url + " "));
         }
     }

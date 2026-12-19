@@ -20,8 +20,10 @@ import org.junit.Test;
 /** Sends to a real server on this computer. */
 public class WebhookTest {
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
-    private final Webhook webhook = new Webhook(new Outbox(20));
+    private final Outbox outbox = new Outbox(20);
+    private final Webhook webhook = new Webhook(outbox);
     private volatile int answer = 200;
+    private volatile String connection = "";
     private ServerSocket server;
 
     @Before
@@ -45,6 +47,7 @@ public class WebhookTest {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         String[] first = line(in).split(" ");
         String type = "";
+        connection = "";
         int length = 0;
         String header;
         while (!(header = line(in)).isEmpty()) {
@@ -52,6 +55,8 @@ public class WebhookTest {
             String name = header.substring(0, header.indexOf(':'));
             if (name.equalsIgnoreCase("Content-Type")) {
                 type = value;
+            } else if (name.equalsIgnoreCase("Connection")) {
+                connection = value;
             } else if (name.equalsIgnoreCase("Content-Length")) {
                 length = Integer.parseInt(value);
             }
@@ -114,22 +119,48 @@ public class WebhookTest {
         webhook.setUrl(url());
         webhook.sendEvent("{\"device\":\"Séchoir\"}");
         assertEquals(request("{\"device\":\"Séchoir\"}"), next());
+        assertEquals("close", connection);
         waitUntilEmpty();
         assertTrue(webhook.lastSuccess() > 0);
         assertEquals("", webhook.lastError());
     }
 
     @Test
-    public void holdsEventsUntilThereIsAUrl() throws Exception {
-        webhook.sendEvent("1");
-        webhook.sendEvent("2");
+    public void keepsNothingWhileThereIsNoUrl() throws Exception {
+        webhook.sendEvent("old done");
+        webhook.sendTest("old test");
+        webhook.sendCheckIn("old check-in");
         assertFalse(webhook.isConfigured());
+        assertEquals(0, webhook.waiting());
+        webhook.setUrl(url());
+        webhook.sendTest("new test");
+        assertEquals(request("new test"), next());
+        waitUntilEmpty();
         assertNull(received.poll(100, TimeUnit.MILLISECONDS));
-        assertEquals(2, webhook.waiting());
-        assertEquals("", webhook.lastError());
+    }
+
+    @Test
+    public void removingTheUrlForgetsWhatWasWaiting() throws Exception {
+        answer = 500;
+        webhook.setUrl(url());
+        webhook.sendEvent("old");
+        assertRetries("old");
+        webhook.setUrl("");
+        assertEquals(0, webhook.waiting());
+        Thread.sleep(200); // Long enough for an attempt that had already started.
+        received.clear();
+        answer = 200;
+        webhook.setUrl(url());
+        webhook.sendEvent("new");
+        assertEquals(request("new"), next());
+    }
+
+    @Test
+    public void anotherUrlGetsWhatWasWaiting() throws Exception {
+        webhook.setUrl("http://127.0.0.1:1/wrong");
+        webhook.sendEvent("1");
         webhook.setUrl(url());
         assertEquals(request("1"), next());
-        assertEquals(request("2"), next());
     }
 
     @Test
@@ -150,6 +181,37 @@ public class WebhookTest {
         assertEquals(request("2"), request);
         waitUntilEmpty();
         assertEquals("", webhook.lastError());
+    }
+
+    @Test
+    public void reportsAndRetriesWhateverGoesWrong() throws Exception {
+        // Java refuses this port with an IllegalArgumentException, not an IOException.
+        webhook.setUrl("http://127.0.0.1:81230/hook");
+        webhook.sendEvent("1");
+        for (int i = 0; i < 1000 && outbox.retryDelayMs() < 160; i++) {
+            Thread.sleep(10);
+        }
+        assertTrue(outbox.retryDelayMs() >= 160);
+        assertFalse(webhook.lastError().isEmpty());
+        webhook.setUrl(url());
+        assertEquals(request("1"), next());
+    }
+
+    @Test
+    public void testsNeverPushOutAnEvent() throws Exception {
+        answer = 500;
+        webhook.setUrl(url());
+        webhook.sendEvent("running");
+        webhook.sendEvent("done");
+        for (int i = 0; i <= Outbox.MAX_WAITING; i++) {
+            webhook.sendTest("test");
+        }
+        assertEquals(Outbox.MAX_WAITING, webhook.waiting());
+        assertEquals(3, webhook.dropped());
+        answer = 200;
+        webhook.sendCheckIn("now"); // Tries again at once.
+        waitUntilEmpty();
+        assertTrue(received.contains(request("done")));
     }
 
     @Test

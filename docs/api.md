@@ -16,7 +16,7 @@ curl -H "Authorization: Bearer $TOKEN" http://tumble.local:8080/status
 | `GET /sensors` | Every sensor the phone has, with readings from the shared ones |
 | `GET /sensors/{key}` | One shared sensor |
 | `GET /log` | Past shaking levels as CSV, one line every 10 seconds |
-| `POST /test` | Sends a `test` event to Home Assistant |
+| `POST /test` | Sends a `test` event to the webhook, or answers 400 if there's no `webhook_url` |
 | `POST /reset` | Forgets the last run and goes back to `idle` |
 
 Answers are JSON, except for the log. Errors look like `{"error": "what went wrong"}`,
@@ -40,7 +40,8 @@ with status 400 (bad value), 401 (missing or wrong token), 404 or 405.
     "configured": true,
     "last_success": "2026-01-31T18:10:00Z",
     "last_error": "",
-    "waiting": 0
+    "waiting": 0,
+    "dropped": 0
   },
   "app_version": "0.1.0"
 }
@@ -51,6 +52,9 @@ with status 400 (bad value), 401 (missing or wrong token), 404 or 405.
 - `wifi_dbm` can be null while the screen is off, because some phones stop measuring it.
 - `sensor_ok` is false if the accelerometer has stopped. The state won't change until
   it's back.
+- `webhook.waiting` is how many messages haven't been delivered yet. `webhook.dropped` is
+  how many events were lost since Tumble started because
+  [too many were waiting](#webhook-messages).
 
 ## Settings
 
@@ -102,5 +106,7 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 - `readings`: the values of each shared sensor, by key
 
 Events are retried, in order, until they're delivered. A `check_in` only describes the
-moment, so a newer one replaces any still waiting. Undelivered messages are lost if the
-phone restarts.
+moment, so a newer one replaces any still waiting. Up to 50 messages wait. Beyond that,
+a `check_in` is dropped first, then the oldest `test`, then the oldest event. Undelivered
+messages are lost if the phone restarts. Nothing is kept while `webhook_url` is empty,
+and emptying it forgets whatever is waiting.

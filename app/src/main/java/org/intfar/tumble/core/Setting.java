@@ -145,7 +145,9 @@ public enum Setting {
             boolean web = "http".equalsIgnoreCase(uri.getScheme())
                     || "https".equalsIgnoreCase(uri.getScheme());
             require(web && uri.getHost() != null && uri.getUserInfo() == null
-                    && uri.getFragment() == null, rule);
+                    && uri.getFragment() == null
+                    && (uri.getPort() == -1 || uri.getPort() >= 1 && uri.getPort() <= 65535),
+                    rule);
         } catch (URISyntaxException e) {
             throw refuse(rule);
         }

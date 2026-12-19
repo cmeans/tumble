@@ -82,6 +82,7 @@ public final class TumbleService extends Service
     private int serverPort;
     private volatile String serverError = "";
     private long lastCheckIn;
+    private String checkedInTo;
     private double logTotal;
     private int logWindows;
 
@@ -124,10 +125,10 @@ public final class TumbleService extends Service
         goToForeground();
         startedAt = SystemClock.elapsedRealtime();
         store = new SettingsStore(this);
-        settings = store.load();
+        webhook = new Webhook();
+        loadSettings();
         monitor = new Monitor(startedAt);
         sensors = SensorHub.create(this);
-        webhook = new Webhook();
         log = new LevelLog(getFilesDir(), MAX_LOG_BYTES);
         acquireLocks();
 
@@ -139,7 +140,6 @@ public final class TumbleService extends Service
         handler.post(() -> {
             startAccelerometer();
             applySettings();
-            checkIn();
         });
         handler.postDelayed(this::tick, WINDOW_MS);
     }
@@ -270,19 +270,25 @@ public final class TumbleService extends Service
 
     private void checkIn() {
         lastCheckIn = SystemClock.elapsedRealtime();
+        checkedInTo = settings.webhookUrl();
         webhook.sendCheckIn(message("check_in"));
     }
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
-        settings = store.load();
+        loadSettings();
         handler.post(this::applySettings);
+    }
+
+    /** Sets the webhook's URL at once, so a test sent right after saving it isn't lost. */
+    private void loadSettings() {
+        settings = store.load();
+        webhook.setUrl(settings.webhookUrl());
     }
 
     private void applySettings() {
         Settings current = settings;
         sensors.share(current.sharedSensors(), handler);
-        webhook.setUrl(current.webhookUrl());
         setScreenLock(current.keepScreenOn());
         if (server != null && (!current.restEnabled() || serverPort != current.restPort())) {
             stopServer();
@@ -291,6 +297,10 @@ public final class TumbleService extends Service
             startServer(current.restPort());
         }
         setHostName(current.restEnabled() ? current.hostName() : "");
+        if (!current.webhookUrl().equals(checkedInTo)) {
+            // Shows at once whether a new URL works.
+            checkIn();
+        }
     }
 
     /** @param name the name to answer to, or an empty string for none */
@@ -377,7 +387,7 @@ public final class TumbleService extends Service
     @Override
     public void save(Map<Setting, String> changes) {
         store.save(changes);
-        settings = store.load();
+        loadSettings();
     }
 
     @Override
@@ -390,7 +400,8 @@ public final class TumbleService extends Service
                         .put("last_success", webhook.lastSuccess() == 0
                                 ? JSONObject.NULL : Timestamps.iso(webhook.lastSuccess()))
                         .put("last_error", webhook.lastError())
-                        .put("waiting", webhook.waiting()));
+                        .put("waiting", webhook.waiting())
+                        .put("dropped", webhook.dropped()));
     }
 
     @Override
@@ -410,7 +421,7 @@ public final class TumbleService extends Service
 
     @Override
     public void sendTest() {
-        webhook.sendEvent(message("test"));
+        webhook.sendTest(message("test"));
     }
 
     @Override

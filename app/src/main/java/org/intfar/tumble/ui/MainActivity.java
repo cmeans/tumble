@@ -200,8 +200,12 @@ public final class MainActivity extends Activity {
     private void sendTest() {
         TumbleService service = TumbleService.running();
         if (service != null) {
-            service.sendTest();
-            Toast.makeText(this, R.string.test_sent, Toast.LENGTH_SHORT).show();
+            boolean configured = service.webhookConfigured();
+            if (configured) {
+                service.sendTest();
+            }
+            Toast.makeText(this, configured ? R.string.test_sent : R.string.webhook_not_set,
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
