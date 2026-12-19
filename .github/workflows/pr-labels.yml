@@ -68,13 +68,6 @@ jobs:
             HAD_QA_ACTIVE=true
           fi
 
-          # Add Awaiting CI (unless already present).
-          # Dev Active is NOT removed: it coexists with Awaiting CI. Added before
-          # the removal below, so a failed call never leaves the PR without a label.
-          if ! echo "$PR_LABELS" | grep -q '"Awaiting CI"'; then
-            gh pr edit "$PR" --repo "$REPO" --add-label "Awaiting CI"
-          fi
-
           # Remove stale workflow labels (coalesced into one API call)
           REMOVE=""
           for LABEL in "Ready for QA" "Ready for QA Signoff" "QA Approved" "QA Active" "QA Failed" "CI Failed"; do
@@ -118,22 +111,27 @@ jobs:
             done
           fi
 
+          # Add Awaiting CI (unless already present).
+          # Dev Active is NOT removed: it coexists with Awaiting CI.
+          if ! echo "$PR_LABELS" | grep -q '"Awaiting CI"'; then
+            gh pr edit "$PR" --repo "$REPO" --add-label "Awaiting CI"
+          fi
+
           # Marked ready: CI ran while it was a draft and changed no labels, so
           # settle them from the head commit's newest CI run. Running or not
           # started: it stays at Awaiting CI, and pr-labels-ci.yml settles it.
           # Dev Active: removing it settles the PR (on-unlabel).
-          # Add before removing here too.
           if [ "$ACTION" = ready_for_review ] && ! echo "$PR_LABELS" | grep -q '"Dev Active"'; then
             CI_CONCLUSION=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD&event=pull_request" \
               --jq '.workflow_runs[0].conclusion // empty')
             case "$CI_CONCLUSION" in
               success)
-                gh pr edit "$PR" --repo "$REPO" --add-label "Ready for QA"
                 gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
+                gh pr edit "$PR" --repo "$REPO" --add-label "Ready for QA"
                 ;;
               failure)
-                gh pr edit "$PR" --repo "$REPO" --add-label "CI Failed"
                 gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
+                gh pr edit "$PR" --repo "$REPO" --add-label "CI Failed"
                 ;;
             esac
           fi
@@ -201,23 +199,19 @@ jobs:
 
           has() { echo "$LABELS" | grep -qx "$1"; }
 
-          # Add the new label first, so a failed call never leaves the PR
-          # without one.
           case "$CI_CONCLUSION" in
             success)
               REMOVE=""
               has "Awaiting CI" && REMOVE="Awaiting CI"
               has "CI Failed" && REMOVE="${REMOVE:+$REMOVE,}CI Failed"
-              has "Ready for QA" || gh pr edit "$PR" --repo "$REPO" --add-label "Ready for QA"
               if [ -n "$REMOVE" ]; then
                 gh pr edit "$PR" --repo "$REPO" --remove-label "$REMOVE"
               fi
+              has "Ready for QA" || gh pr edit "$PR" --repo "$REPO" --add-label "Ready for QA"
               ;;
             failure)
+              has "Awaiting CI" && gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
               has "CI Failed" || gh pr edit "$PR" --repo "$REPO" --add-label "CI Failed"
-              if has "Awaiting CI"; then
-                gh pr edit "$PR" --repo "$REPO" --remove-label "Awaiting CI"
-              fi
               ;;
             *)
               # Running or not started: pr-labels-ci.yml settles it when CI
