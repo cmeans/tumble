@@ -130,7 +130,8 @@ public enum Setting {
     private String number(String value) throws InvalidSettingException {
         String rule = "must be a whole number from " + min + " to " + max;
         try {
-            int number = Integer.parseInt(value);
+            // Home Assistant's sliders send 40 as 40.0.
+            int number = Integer.parseInt(value.replaceFirst("\\.0+$", ""));
             require(number >= min && number <= max, rule);
             return String.valueOf(number);
         } catch (NumberFormatException e) {
