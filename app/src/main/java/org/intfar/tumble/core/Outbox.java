@@ -9,7 +9,8 @@ import java.util.Iterator;
  * Messages waiting to reach the webhook, in order.
  *
  * <p>Events such as "done" are kept until they're delivered. A check-in only says how
- * things are right now, so a newer one replaces any that's still waiting.
+ * things are right now, so a newer one replaces any that's still waiting. When too many
+ * are waiting, a check-in goes first, then the oldest test, then the oldest event.
  */
 public final class Outbox {
     /** Delivers one message, or throws if it didn't arrive. */
@@ -21,19 +22,25 @@ public final class Outbox {
     private static final long FIRST_RETRY_MS = 5_000;
     private static final long MAX_RETRY_MS = 300_000;
 
+    /** What a message is, in the order they're dropped when there are too many. */
+    private enum Kind { CHECK_IN, TEST, EVENT }
+
     private static final class Message {
         final String body;
-        final boolean event;
+        final Kind kind;
 
-        Message(String body, boolean event) {
+        Message(String body, Kind kind) {
             this.body = body;
-            this.event = event;
+            this.kind = kind;
         }
     }
 
     private final Deque<Message> waiting = new ArrayDeque<>();
     private final long firstRetryMs;
     private int failures;
+    private int dropped;
+    /** The one being sent right now, or null. An event that may have arrived isn't dropped. */
+    private Message sending;
 
     public Outbox() {
         this(FIRST_RETRY_MS);
@@ -45,29 +52,59 @@ public final class Outbox {
 
     /** Adds something that must arrive, even if late. */
     public synchronized void addEvent(String body) {
-        add(new Message(body, true));
+        add(new Message(body, Kind.EVENT));
+    }
+
+    /** Adds a test, which matters less than a real event. */
+    public synchronized void addTest(String body) {
+        add(new Message(body, Kind.TEST));
     }
 
     /** Adds a report of the current situation. */
     public synchronized void addCheckIn(String body) {
         Iterator<Message> messages = waiting.iterator();
         while (messages.hasNext()) {
-            if (!messages.next().event) {
+            if (messages.next().kind == Kind.CHECK_IN) {
                 messages.remove();
             }
         }
-        add(new Message(body, false));
+        add(new Message(body, Kind.CHECK_IN));
     }
 
     private void add(Message message) {
-        if (waiting.size() >= MAX_WAITING) {
-            waiting.removeFirst();
-        }
         waiting.addLast(message);
+        if (waiting.size() > MAX_WAITING) {
+            dropOne();
+        }
+    }
+
+    private void dropOne() {
+        Message least = null;
+        for (Message message : waiting) {
+            if ((message != sending || message.kind != Kind.EVENT)
+                    && (least == null || message.kind.compareTo(least.kind) < 0)) {
+                least = message;
+            }
+        }
+        waiting.remove(least);
+        if (least.kind != Kind.CHECK_IN) {
+            dropped++;
+        }
+    }
+
+    /** Forgets everything that's waiting. */
+    public synchronized void clear() {
+        waiting.clear();
+        failures = 0;
     }
 
     public synchronized int size() {
         return waiting.size();
+    }
+
+    /** How many events and tests were dropped because too many were waiting. */
+    public synchronized int dropped() {
+        return dropped;
     }
 
     /** How long to wait before trying again after a failure. */
@@ -82,23 +119,26 @@ public final class Outbox {
      */
     public void deliver(Transport transport) throws IOException {
         Message next;
-        while ((next = peek()) != null) {
+        while ((next = startNext()) != null) {
             try {
                 transport.send(next.body);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException | AssertionError e) {
                 synchronized (this) {
                     failures++;
+                    sending = null;
                 }
                 throw e;
             }
             synchronized (this) {
                 failures = 0;
+                sending = null;
                 waiting.remove(next);
             }
         }
     }
 
-    private synchronized Message peek() {
-        return waiting.peekFirst();
+    private synchronized Message startNext() {
+        sending = waiting.peekFirst();
+        return sending;
     }
 }

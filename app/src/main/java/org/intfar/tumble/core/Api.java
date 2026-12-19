@@ -87,6 +87,10 @@ public final class Api {
                 if (!post) {
                     return notAllowed("POST");
                 }
+                if (backend.settings().webhookUrl().isEmpty()) {
+                    return Response.error(400, "Set webhook_url first: "
+                            + "there's nowhere to send a test");
+                }
                 backend.sendTest();
                 return Response.json(new JSONObject().put("queued", true));
             case "/reset":

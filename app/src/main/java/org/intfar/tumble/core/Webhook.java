@@ -10,7 +10,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-/** Delivers messages to a webhook, retrying until they arrive. */
+/**
+ * Delivers messages to a webhook, retrying until they arrive. Without a URL it keeps
+ * nothing: by the time there is one, old news such as "done" would only mislead.
+ */
 public final class Webhook {
     private static final int TIMEOUT_MS = 10_000;
 
@@ -29,24 +32,38 @@ public final class Webhook {
         this.outbox = outbox;
     }
 
-    /** @param url where to send, or an empty string to hold messages until it's set */
-    public void setUrl(String url) {
+    /** @param url where to send, or an empty string for nowhere */
+    public synchronized void setUrl(String url) {
         if (!url.equals(this.url)) {
             this.url = url;
+            if (url.isEmpty()) {
+                outbox.clear();
+            }
             lastError = "";
             lastSuccess = 0;
             deliverSoon();
         }
     }
 
-    public void sendEvent(String json) {
-        outbox.addEvent(json);
-        deliverSoon();
+    public synchronized void sendEvent(String json) {
+        if (isConfigured()) {
+            outbox.addEvent(json);
+            deliverSoon();
+        }
     }
 
-    public void sendCheckIn(String json) {
-        outbox.addCheckIn(json);
-        deliverSoon();
+    public synchronized void sendTest(String json) {
+        if (isConfigured()) {
+            outbox.addTest(json);
+            deliverSoon();
+        }
+    }
+
+    public synchronized void sendCheckIn(String json) {
+        if (isConfigured()) {
+            outbox.addCheckIn(json);
+            deliverSoon();
+        }
     }
 
     public boolean isConfigured() {
@@ -65,6 +82,11 @@ public final class Webhook {
 
     public int waiting() {
         return outbox.size();
+    }
+
+    /** How many events and tests were lost because too many were waiting. */
+    public int dropped() {
+        return outbox.dropped();
     }
 
     public void stop() {
@@ -90,7 +112,8 @@ public final class Webhook {
         }
         try {
             outbox.deliver(this::post);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException | AssertionError e) {
+            // Old Android throws the last two for some network problems.
             lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             if (!worker.isShutdown()) {
                 retry = worker.schedule(this::deliver, outbox.retryDelayMs(),
@@ -108,6 +131,8 @@ public final class Webhook {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
+            // Old Android would reuse one the server has closed since, and fail.
+            connection.setRequestProperty("Connection", "close");
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(body.length);
             try (OutputStream out = connection.getOutputStream()) {

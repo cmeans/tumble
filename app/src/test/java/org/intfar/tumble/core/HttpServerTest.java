@@ -117,6 +117,9 @@ public class HttpServerTest {
         assertTrue(call("GET", "/sensors", "").contains("light"));
         assertTrue(call("GET", "/sensors/light", "").contains("light"));
         assertTrue(call("GET", "/log", "").contains("Content-Type: text/csv"));
+        assertStatus(400, call("POST", "/test", "")); // There's nowhere to send one yet.
+        assertEquals(0, backend.tests);
+        backend.saved.put(Setting.WEBHOOK_URL, "http://ha/hook");
         assertStatus(200, call("POST", "/test", ""));
         assertStatus(200, call("POST", "/reset", ""));
         assertEquals(1, backend.tests);
