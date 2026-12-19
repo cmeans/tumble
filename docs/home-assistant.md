@@ -58,3 +58,6 @@ rest_command:
     content_type: application/json
     payload: '{"threshold_mg": {{ level }}}'
 ```
+
+Keep `level` well above what the phone reads when the machine is off, which is up to about
+10 mg. Otherwise a load never finishes.

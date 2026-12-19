@@ -70,6 +70,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" \
 | `host_name` | Up to 50 letters, digits or hyphens | `tumble` |
 | `webhook_url` | A full `http` or `https` URL, or empty | Empty |
 
+Keep `threshold_mg` well above what the phone reads when the machine is off, which is up
+to about 10 mg. Otherwise a load never finishes.
+
 Changes apply at once and survive a reboot. If any value is refused, nothing changes.
 The token, port and shared sensors can only be changed on the phone.
 
