@@ -43,7 +43,8 @@ public class SettingsTest {
 
     @Test
     public void refusesBadValues() {
-        assertRefused(Setting.THRESHOLD_MG, "", "1", "2001", "-5", "ten", "25.5", null);
+        assertRefused(Setting.THRESHOLD_MG, "", "1", "2001", "-5", "ten", "25.5", "25.50", ".0",
+                "4.0e1", null);
         assertRefused(Setting.DEVICE_NAME, "", "  ", "a\nb",
                 "more than forty characters is too long for a name");
         assertRefused(Setting.WEBHOOK_URL, "homeassistant.local", "ftp://ha", "http://",
@@ -58,6 +59,7 @@ public class SettingsTest {
     @Test
     public void tidiesGoodValues() throws Exception {
         assertEquals("30", Setting.THRESHOLD_MG.normalize(" 030 "));
+        assertEquals("40", Setting.THRESHOLD_MG.normalize("40.0"));
         assertEquals("", Setting.WEBHOOK_URL.normalize(" "));
         assertEquals("tumble", Setting.HOST_NAME.normalize("Tumble.local"));
     }
@@ -79,7 +81,7 @@ public class SettingsTest {
     @Test
     public void acceptsRemoteChangesAsNumbersOrText() throws Exception {
         Map<Setting, String> changes = Settings.parseRemoteChanges(
-                new JSONObject("{\"threshold_mg\": 40, \"stop_seconds\": \"600\"}"));
+                new JSONObject("{\"threshold_mg\": 40.0, \"stop_seconds\": \"600\"}"));
         assertEquals("40", changes.get(Setting.THRESHOLD_MG));
         assertEquals("600", changes.get(Setting.STOP_SECONDS));
     }

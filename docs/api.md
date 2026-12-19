@@ -103,6 +103,7 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 
 - `event`: `running`, `done`, `reset`, `test` or `check_in`
 - `time`: when it happened
+- `check_in_seconds`: the longest wait until the next message, unless something is wrong
 - `readings`: the values of each shared sensor, by key
 
 Events are retried, in order, until they're delivered. A `check_in` only describes the

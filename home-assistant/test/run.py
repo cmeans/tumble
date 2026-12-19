@@ -35,6 +35,7 @@ SIGNALS = [
 
 DONE = ["Dryer", "The dryer is done."]
 TEST = ["Tumble", "The test reached Home Assistant."]
+LATE = ["Tumble", "The phone has stopped checking in."]
 HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."]
 # Sent by an automation in config/configuration.yaml, not by tumble.yaml.
 PROBLEM = ["Test", "The sensor problem is on."]
@@ -101,7 +102,7 @@ class HomeAssistant:
                 return
         raise SystemExit("Home Assistant didn't start:\n" + self.log())
 
-    def send(self, event, state="idle", celsius=31, sensor_ok=True):
+    def send(self, event, state="idle", celsius=31, sensor_ok=True, interval=300):
         # Written by hand: keep it in step with TumbleService.message().
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         message = {
@@ -114,6 +115,8 @@ class HomeAssistant:
             "sensor_ok": sensor_ok,
             "battery": {"percent": 80, "temperature_c": celsius, "plugged_in": True},
         }
+        if interval is not None:
+            message["check_in_seconds"] = interval
         request = urllib.request.Request(
             f"{self.url}/api/webhook/test-webhook",
             json.dumps(message).encode(),
@@ -179,7 +182,8 @@ def check(units):
             # Long enough for an alert that shouldn't come.
             time.sleep(3)
             got = ha.alerts()[before:]
-            ok = got == wanted
+            # Alerts sent together can arrive in any order.
+            ok = sorted(got) == sorted(wanted)
             failures += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {units}: {step}" + ("" if ok else f": {got}"))
 
@@ -198,6 +202,15 @@ def check(units):
         expect("a battery that stays hot is quiet", [], event="check_in", celsius=47)
         expect("a stopped motion sensor is a problem", [PROBLEM], event="check_in", sensor_ok=False)
         expect("a working motion sensor is quiet", [], event="check_in")
+        # An interval in the past makes the next check-in late at once, without the wait.
+        expect("9 minutes late is quiet", [], event="check_in", interval=-9 * 60)
+        expect("11 minutes late sends one alert", [LATE], event="check_in", interval=-11 * 60)
+        expect("staying late is quiet", [], event="check_in", interval=-11 * 60)
+        expect("a long interval is quiet", [], event="check_in", interval=86400)
+        expect("a message without an interval is quiet", [], event="check_in", interval=None)
+        expect("starting again is quiet", [], event="running", state="running")
+        expect("three alerts at once all arrive", [DONE, HOT, LATE],
+               event="done", state="done", celsius=46, interval=-11 * 60)
         errors = [line for line in ha.log().splitlines() if " ERROR " in line]
         if errors:
             failures += 1

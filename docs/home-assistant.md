@@ -5,7 +5,8 @@
 the state, shaking level, battery and last check-in, and alerts for when:
 
 - the dryer is done
-- the phone stops checking in, its battery gets hot, or its motion sensor stops
+- the phone's check-in is 10 minutes late, its battery gets hot, or its motion sensor
+  stops
 
 ## Set it up
 
@@ -25,13 +26,14 @@ the state, shaking level, battery and last check-in, and alerts for when:
    ```
 
 4. In `tumble.yaml`, change `notify.notify` to the action for your phone, such as
-   `notify.mobile_app_my_phone`.
+   `notify.mobile_app_my_phone`. It's there once, in `tumble_notify`, which sends every
+   alert.
 5. Check the configuration under **Developer tools**, then restart Home Assistant.
 6. In the app's Settings, set the webhook **URL** to
    `http://homeassistant.local:8123/api/webhook/your-webhook-id`. If the name doesn't
    work, use the IP address. To paste it from a computer instead, set `webhook_url` with
    the [REST API](api.md#settings).
-7. Tap **Send a test** on the main screen.
+7. Tap **Send a test** on the main screen. If the alert arrives, the others will too.
 
 ## If nothing arrives
 
@@ -56,7 +58,7 @@ rest_command:
     headers:
       Authorization: !secret tumble_authorization # Bearer <token>
     content_type: application/json
-    payload: '{"threshold_mg": {{ level }}}'
+    payload: '{"threshold_mg": {{ level | int }}}'
 ```
 
 Keep `level` well above what the phone reads when the machine is off, which is up to about

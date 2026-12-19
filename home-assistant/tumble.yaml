@@ -42,6 +42,8 @@ template:
         unique_id: tumble_last_seen
         device_class: timestamp
         state: "{{ now().isoformat() }}"
+        attributes:
+          check_in_seconds: "{{ trigger.json.check_in_seconds | default(300) }}"
       - name: Tumble last test
         unique_id: tumble_last_test
         icon: mdi:bell-check
@@ -52,8 +54,25 @@ template:
         device_class: problem
         state: "{{ not trigger.json.sensor_ok }}"
 
-# Change notify.notify to your phone's action, such as notify.mobile_app_my_phone, or
-# replace it with a spoken announcement.
+# Every alert goes through here. Change notify.notify to your phone's action, such as
+# notify.mobile_app_my_phone, or replace it with a spoken announcement.
+script:
+  tumble_notify:
+    alias: "Tumble: send an alert"
+    mode: parallel
+    fields:
+      title:
+        selector:
+          text:
+      message:
+        selector:
+          text:
+    sequence:
+      - action: notify.notify
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
 automation:
   - id: tumble_done
     alias: "Tumble: finished"
@@ -63,7 +82,7 @@ automation:
         from: running
         to: done
     actions:
-      - action: notify.notify
+      - action: script.tumble_notify
         data:
           title: "{{ state_attr('sensor.tumble_state', 'device') }}"
           message: "The {{ state_attr('sensor.tumble_state', 'device') | lower }} is done."
@@ -77,19 +96,22 @@ automation:
       # Ignore an old value coming back when Home Assistant restarts.
       - "{{ now() - as_datetime(trigger.to_state.state, now() - timedelta(days=1)) < timedelta(minutes=5) }}"
     actions:
-      - action: notify.notify
+      - action: script.tumble_notify
         data:
           title: Tumble
           message: The test reached Home Assistant.
 
   - id: tumble_trouble
     alias: "Tumble: needs attention"
+    mode: parallel
     triggers:
       - trigger: template
         id: The phone has stopped checking in.
+        # When a check-in is 10 minutes late.
         value_template: >-
           {{ now() - as_datetime(states('sensor.tumble_last_seen'), now())
-             > timedelta(minutes=15) }}
+             > timedelta(minutes=10, seconds=state_attr(
+                 'sensor.tumble_last_seen', 'check_in_seconds') | int(300)) }}
       - trigger: numeric_state
         id: The phone's battery is getting hot. Move it somewhere cooler.
         entity_id: sensor.tumble_battery_temperature
@@ -102,7 +124,7 @@ automation:
         for:
           minutes: 10
     actions:
-      - action: notify.notify
+      - action: script.tumble_notify
         data:
           title: Tumble
           message: "{{ trigger.id }}"

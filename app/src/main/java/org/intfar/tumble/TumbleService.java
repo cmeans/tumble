@@ -88,6 +88,7 @@ public final class TumbleService extends Service
     private volatile String serverError = "";
     private long lastCheckIn;
     private String checkedInTo;
+    private int announcedInterval;
     private long lastSave;
     private boolean savedForGood;
     private double logTotal;
@@ -325,6 +326,7 @@ public final class TumbleService extends Service
     private void checkIn() {
         lastCheckIn = SystemClock.elapsedRealtime();
         checkedInTo = settings.webhookUrl();
+        announcedInterval = settings.checkInSeconds();
         webhook.sendCheckIn(message("check_in"));
     }
 
@@ -351,8 +353,9 @@ public final class TumbleService extends Service
             startServer(current.restPort());
         }
         setHostName(current.restEnabled() ? current.hostName() : "");
-        if (!current.webhookUrl().equals(checkedInTo)) {
-            // Shows at once whether a new URL works.
+        if (!current.webhookUrl().equals(checkedInTo)
+                || current.checkInSeconds() != announcedInterval) {
+            // Shows at once whether a new URL works, and says when to expect the next one.
             checkIn();
         }
     }
@@ -491,6 +494,7 @@ public final class TumbleService extends Service
             return describe()
                     .put("event", event)
                     .put("time", Timestamps.iso(System.currentTimeMillis()))
+                    .put("check_in_seconds", settings.checkInSeconds())
                     .put("readings", sensors.sharedReadings())
                     .toString();
         } catch (JSONException e) {
