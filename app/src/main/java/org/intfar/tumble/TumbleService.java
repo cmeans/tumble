@@ -27,6 +27,7 @@ import org.intfar.tumble.core.LevelLog;
 import org.intfar.tumble.core.MachineState;
 import org.intfar.tumble.core.MdnsResponder;
 import org.intfar.tumble.core.Monitor;
+import org.intfar.tumble.core.SavedState;
 import org.intfar.tumble.core.Setting;
 import org.intfar.tumble.core.Settings;
 import org.intfar.tumble.core.ThresholdAdvisor;
@@ -54,6 +55,10 @@ public final class TumbleService extends Service
     private static final String TAG = "Tumble";
     private static final String STATE_PREFERENCES = "service";
     private static final String WANTED = "wanted";
+    private static final String SAVED_PREFERENCES = "saved";
+    private static final String SAVED = "state";
+    private static final long SAVE_EVERY_MS = 60_000;
+    private static final long MAX_STOP_MS = 2_000;
     private static final long WINDOW_MS = 2_000;
     private static final int WINDOWS_PER_LOG_LINE = 5;
     private static final long MAX_LOG_BYTES = 1024 * 1024;
@@ -83,6 +88,8 @@ public final class TumbleService extends Service
     private volatile String serverError = "";
     private long lastCheckIn;
     private String checkedInTo;
+    private long lastSave;
+    private boolean savedForGood;
     private double logTotal;
     private int logWindows;
 
@@ -125,16 +132,17 @@ public final class TumbleService extends Service
         goToForeground();
         startedAt = SystemClock.elapsedRealtime();
         store = new SettingsStore(this);
-        webhook = new Webhook();
+        thread = new HandlerThread("monitor");
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        webhook = new Webhook(this::saveSoon);
         loadSettings();
         monitor = new Monitor(startedAt);
+        restoreState();
         sensors = SensorHub.create(this);
         log = new LevelLog(getFilesDir(), MAX_LOG_BYTES);
         acquireLocks();
 
-        thread = new HandlerThread("monitor");
-        thread.start();
-        handler = new Handler(thread.getLooper());
         store.addListener(this);
         running = this;
         handler.post(() -> {
@@ -158,7 +166,6 @@ public final class TumbleService extends Service
     public void onDestroy() {
         running = null;
         store.removeListener(this);
-        ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
         handler.removeCallbacksAndMessages(null);
         handler.post(() -> {
             sensors.share(Collections.<String>emptySet(), handler);
@@ -167,7 +174,15 @@ public final class TumbleService extends Service
             setScreenLock(false);
             thread.quit();
         });
+        // Wait for a tick that's running. It can add an event, or start the accelerometer.
+        try {
+            thread.join(MAX_STOP_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
         webhook.stop();
+        saveState(true);
         multicastLock.release();
         wifiLock.release();
         cpuLock.release();
@@ -182,6 +197,41 @@ public final class TumbleService extends Service
         } else {
             startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, text));
         }
+    }
+
+    private void restoreState() {
+        String saved = getSharedPreferences(SAVED_PREFERENCES, MODE_PRIVATE)
+                .getString(SAVED, "");
+        if (!SavedState.restore(
+                saved, monitor, webhook, startedAt, System.currentTimeMillis())
+                && !saved.isEmpty()) {
+            Log.w(TAG, "Starting over: what was saved is more than an hour old, or the "
+                    + "clock is wrong. Saved: " + saved);
+        }
+        Notifications.update(this, getString(stateText(monitor.state())));
+    }
+
+    private void saveSoon() {
+        handler.post(() -> saveState(false));
+    }
+
+    /**
+     * Saves what a restart needs. Phones don't always say when they stop an app, so this
+     * runs after every change, and once a minute to show how long the break was.
+     *
+     * @param last true to ignore any later call, which could overwrite the next service's
+     */
+    @SuppressLint("ApplySharedPref") // It has to be on disk before the app can be killed.
+    private synchronized void saveState(boolean last) {
+        if (savedForGood) {
+            return;
+        }
+        savedForGood = last;
+        lastSave = SystemClock.elapsedRealtime();
+        getSharedPreferences(SAVED_PREFERENCES, MODE_PRIVATE).edit()
+                .putString(SAVED, SavedState.save(
+                        monitor, webhook, lastSave, System.currentTimeMillis()))
+                .commit();
     }
 
     // Held for as long as the service runs: watching around the clock is its whole job,
@@ -246,10 +296,14 @@ public final class TumbleService extends Service
         if (changed) {
             MachineState state = monitor.state();
             webhook.sendEvent(message(state.wireName()));
+            saveState(false);
             lastCheckIn = now;
             Notifications.update(this, getString(stateText(state)));
         } else if (now - lastCheckIn >= settings.checkInSeconds() * 1000L) {
             checkIn();
+        }
+        if (now - lastSave >= SAVE_EVERY_MS) {
+            saveState(false);
         }
     }
 
@@ -429,6 +483,7 @@ public final class TumbleService extends Service
         monitor.reset(SystemClock.elapsedRealtime());
         Notifications.update(this, getString(R.string.state_idle));
         webhook.sendEvent(message("reset"));
+        saveSoon();
     }
 
     private String message(String event) {

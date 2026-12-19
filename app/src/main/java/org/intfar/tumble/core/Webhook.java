@@ -9,6 +9,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /**
  * Delivers messages to a webhook, retrying until they arrive. Without a URL it keeps
@@ -18,18 +20,21 @@ public final class Webhook {
     private static final int TIMEOUT_MS = 10_000;
 
     private final Outbox outbox;
+    private final Runnable onChange;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> retry;
     private volatile String url = "";
     private volatile long lastSuccess;
     private volatile String lastError = "";
 
-    public Webhook() {
-        this(new Outbox());
+    /** @param onChange called when the waiting messages may have changed, from any thread */
+    public Webhook(Runnable onChange) {
+        this(new Outbox(), onChange);
     }
 
-    Webhook(Outbox outbox) {
+    Webhook(Outbox outbox, Runnable onChange) {
         this.outbox = outbox;
+        this.onChange = onChange;
     }
 
     /** @param url where to send, or an empty string for nowhere */
@@ -38,6 +43,7 @@ public final class Webhook {
             this.url = url;
             if (url.isEmpty()) {
                 outbox.clear();
+                onChange.run();
             }
             lastError = "";
             lastSuccess = 0;
@@ -48,6 +54,7 @@ public final class Webhook {
     public synchronized void sendEvent(String json) {
         if (isConfigured()) {
             outbox.addEvent(json);
+            onChange.run();
             deliverSoon();
         }
     }
@@ -55,6 +62,7 @@ public final class Webhook {
     public synchronized void sendTest(String json) {
         if (isConfigured()) {
             outbox.addTest(json);
+            onChange.run();
             deliverSoon();
         }
     }
@@ -62,6 +70,17 @@ public final class Webhook {
     public synchronized void sendCheckIn(String json) {
         if (isConfigured()) {
             outbox.addCheckIn(json);
+            deliverSoon();
+        }
+    }
+
+    JSONArray undelivered() throws JSONException {
+        return outbox.undelivered();
+    }
+
+    synchronized void restore(JSONArray messages) {
+        if (isConfigured()) {
+            outbox.restore(messages);
             deliverSoon();
         }
     }
@@ -89,6 +108,7 @@ public final class Webhook {
         return outbox.dropped();
     }
 
+    /** Stops sending, except for a message that's already on its way. */
     public void stop() {
         worker.shutdownNow();
     }
@@ -111,7 +131,7 @@ public final class Webhook {
             return;
         }
         try {
-            outbox.deliver(this::post);
+            outbox.deliver(this::post, onChange);
         } catch (IOException | RuntimeException | AssertionError e) {
             // Old Android throws the last two for some network problems.
             lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -123,6 +143,10 @@ public final class Webhook {
     }
 
     private void post(String json) throws IOException {
+        if (worker.isShutdown()) {
+            // The rest has been saved for the next start, which would send it again.
+            throw new IOException("Stopped");
+        }
         byte[] body = json.getBytes(Text.UTF_8);
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         try {

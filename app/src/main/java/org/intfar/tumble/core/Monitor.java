@@ -58,6 +58,10 @@ public final class Monitor {
         detector.reset(now);
     }
 
+    synchronized void restore(MachineState state, long since) {
+        detector.restore(state, since);
+    }
+
     public synchronized double levelMg() {
         return level;
     }

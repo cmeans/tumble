@@ -107,6 +107,12 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 
 Events are retried, in order, until they're delivered. A `check_in` only describes the
 moment, so a newer one replaces any still waiting. Up to 50 messages wait. Beyond that,
-a `check_in` is dropped first, then the oldest `test`, then the oldest event. Undelivered
-messages are lost if the phone restarts. Nothing is kept while `webhook_url` is empty,
-and emptying it forgets whatever is waiting.
+a `check_in` is dropped first, then the oldest `test`, then the oldest event. Nothing is
+kept while `webhook_url` is empty, and emptying it while Tumble is monitoring forgets
+whatever is waiting.
+
+If Tumble stops for less than an hour, such as for a restart or an update, it continues
+with the same state and undelivered events and tests. After a longer break it starts
+over, so old news can't mislead anyone. It also starts over if the phone's clock is more
+than an hour off after a restart. Rarely, a message that was on its way when Tumble
+stopped arrives twice.
