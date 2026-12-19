@@ -21,7 +21,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 # Dependabot doesn't update this one. Raise it by hand now and then.
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
@@ -40,7 +40,8 @@ HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."
 # Sent by an automation in config/configuration.yaml, not by tumble.yaml.
 PROBLEM = ["Test", "The sensor problem is on."]
 STARTED = ["Test", "Home Assistant started."]
-STOPPED = ["Tumble", "The phone's motion sensor has stopped."]
+STOPPED = ["Tumble", "The phone's motion sensor has stopped. If it keeps happening, turn on "
+           "\"Keep the screen on\" in the app's settings."]
 # What tumble.yaml waits for, and shorter waits for this test.
 SHORTER = {
     "60 + [300,": "10 + [0,",
@@ -125,9 +126,10 @@ class HomeAssistant:
             time.sleep(1)
         raise SystemExit("Home Assistant didn't start again:\n" + self.log())
 
-    def send(self, event, state="idle", celsius=31, sensor_ok=True, interval=300):
+    def send(self, event, state="idle", celsius=31, sensor_ok=True, interval=300,
+             clock=0):
         # Written by hand: keep it in step with TumbleService.message().
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = (datetime.now(timezone.utc) + timedelta(seconds=clock)).strftime("%Y-%m-%dT%H:%M:%SZ")
         message = {
             "event": event,
             "time": now,
@@ -224,6 +226,7 @@ def check(units):
             print(f"FAIL {units}: the first message set off {early}")
         expect("a normal check-in is quiet", [], event="check_in")
         expect("a test sends one alert", [TEST], event="test")
+        expect("a test from a phone with a slow clock works", [TEST], event="test", clock=-3600)
         expect("done without running first is quiet", [], event="check_in", state="done")
         expect("starting is quiet", [], event="running", state="running")
         expect("finishing sends one alert", [DONE], event="done", state="done")
@@ -252,8 +255,9 @@ def check(units):
             report(step, [STARTED, *wanted], before)
 
         expect_after_restart("a phone that's silent at the start sends one alert", [LATE])
+        # An interval of 0, so the next start's wait is as short as this one's.
         expect_after_restart("a phone that comes back after the start is quiet", [],
-                             event="check_in")
+                             event="check_in", interval=0)
         expect_after_restart("a phone that wasn't late at the start is quiet", [])
         expect_after_restart("a phone that goes silent after the start sends one alert", [LATE],
                              event="check_in", interval=-11 * 60)

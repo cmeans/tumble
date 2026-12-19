@@ -43,7 +43,7 @@
     <string name="keep_screen_on_summary">Only needed if the motion sensor stops when the screen turns off</string>
     <string name="section_webhook">Webhook</string>
     <string name="webhook_url">URL</string>
-    <string name="webhook_url_hint" translatable="false">http://homeassistant.local:8123/api/webhook/…</string>
+    <string name="webhook_url_hint" translatable="false">http://192.168.1.20:8123/api/webhook/…</string>
     <string name="device_name">Device name</string>
     <string name="check_in_seconds">Check in every (seconds)</string>
     <string name="section_rest">REST interface</string>

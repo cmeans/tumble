@@ -57,7 +57,9 @@ with one of these statuses:
 ```
 
 - `state` is `idle`, `running` or `done`. `done` lasts until the next run or a reset.
-- `state_since` is when the change really happened, not when it was confirmed.
+- `state_since` is about when the change really happened, not when it was confirmed. It's
+  often early by up to 20% of `start_seconds` or `stop_seconds`, and further off if the
+  machine paused or the sensor stopped around then.
 - `wifi_dbm` can be null while the screen is off, because some phones stop measuring it.
 - `sensor_ok` is false if the accelerometer has stopped. The state won't change until
   it's back.
@@ -115,7 +117,8 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 `webhook`, plus:
 
 - `event`: `running`, `done`, `reset`, `test` or `check_in`
-- `time`: when it happened
+- `time`: when Tumble made the message. For `running` and `done`, that's when the change was
+  confirmed; `state_since` says about when it began
 - `check_in_seconds`: the longest wait until the next message, unless something is wrong
 - `readings`: the values of each shared sensor, by key
 
