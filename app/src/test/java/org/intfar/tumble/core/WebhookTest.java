@@ -10,15 +10,34 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 /** Sends to a real server on this computer. */
 public class WebhookTest {
+    private static final AtomicInteger BROKEN_ATTEMPTS = new AtomicInteger();
+
+    static {
+        // Adds a protocol that always fails. Java allows this only once. The others aren't
+        // affected: null means the usual handler.
+        URL.setURLStreamHandlerFactory(protocol -> !protocol.equals("broken") ? null
+                : new URLStreamHandler() {
+                    @Override
+                    protected URLConnection openConnection(URL url) {
+                        BROKEN_ATTEMPTS.incrementAndGet();
+                        throw new AssertionError("getsockname failed"); // Android 4.1 does this.
+                    }
+                });
+    }
+
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
     private final Outbox outbox = new Outbox(20);
     private final Webhook webhook = new Webhook(outbox);
@@ -212,6 +231,20 @@ public class WebhookTest {
         webhook.sendCheckIn("now"); // Tries again at once.
         waitUntilEmpty();
         assertTrue(received.contains(request("done")));
+    }
+
+    @Test
+    public void reportsAndRetriesAnAssertionError() throws Exception {
+        BROKEN_ATTEMPTS.set(0);
+        webhook.setUrl("broken://ha/hook");
+        webhook.sendEvent("1");
+        for (int i = 0; i < 1000 && BROKEN_ATTEMPTS.get() < 5; i++) {
+            Thread.sleep(10);
+        }
+        assertTrue(BROKEN_ATTEMPTS.get() >= 5);
+        assertEquals("getsockname failed", webhook.lastError());
+        webhook.setUrl(url());
+        assertEquals(request("1"), next());
     }
 
     @Test
