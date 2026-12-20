@@ -186,6 +186,13 @@ public final class HttpServer {
         closeQuietly(client);
     }
 
+    /** How many refused connections are still open, for the tests. */
+    int refusedConnections() {
+        synchronized (clients) {
+            return refused.size();
+        }
+    }
+
     private void finishRefusal(Socket client) {
         try {
             InputStream in = client.getInputStream();

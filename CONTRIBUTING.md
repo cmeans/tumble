@@ -15,11 +15,24 @@ and its first run downloads an image that takes about 2.6 GB on disk.
 You only need it if you change that file or the webhook messages. It sends its own copy
 of a message, so update the one in `run.py` to match yours.
 
+If you change a dependency, update the checksums of its files too. Dependabot's pull
+requests probably need this as well:
+
+1. Run this. It downloads everything again, because Gradle skips some files it already has.
+
+   ```sh
+   ./gradlew --refresh-dependencies --write-verification-metadata sha256 \
+       testDebugUnitTest lintDebug assembleDebug assembleRelease
+   ```
+2. In `gradle/verification-metadata.xml`, remove the versions that are no longer used.
+   Gradle only adds.
+3. If `aapt2` changed, add its `osx` and `windows` files by hand, next to the `linux` one.
+
 ## How the code is laid out
 
 | Package | What's in it |
 |---|---|
-| `org.intfar.tumble.core` | Detection, settings, REST and webhook delivery. No Android imports, so it can be unit tested. |
+| `org.intfar.tumble.core` | Detection, settings, REST and webhook delivery. No Android imports, which keeps it easy to test. |
 | `org.intfar.tumble.sensors` | Extra readings the phone can share |
 | `org.intfar.tumble.ui` | The screens |
 | `org.intfar.tumble` | The service that connects everything |
@@ -54,5 +67,6 @@ or that could reveal who is home or what they're saying, needs an issue first.
 - **Android 4.1 has to keep working.** Lint fails the build if you use something newer
   without checking the version.
 - **No runtime dependencies.** It keeps the app small and able to run on old phones.
-- **Test what you change** in `core`. For the rest, say which phone and Android version
-  you tried it on.
+- **Test what you change.** The tests run on Android 7, and those of the service and
+  sensors on Android 16 too. Robolectric, which they use, has nothing older than 7. So
+  also say which phone and Android version you tried it on.

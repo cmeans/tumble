@@ -15,18 +15,22 @@ import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
 
 /** Exercises the API through a real socket. */
+@RunWith(RobolectricTestRunner.class)
 public class HttpServerTest {
     private static final String TOKEN = "test-token-0123456789";
     private static final String AUTH = "Authorization: Bearer " + TOKEN + "\r\n";
@@ -156,6 +160,15 @@ public class HttpServerTest {
     }
 
     @Test
+    public void onlyTheWholeTokenLetsAnyoneIn() throws Exception {
+        for (String token : new String[] {TOKEN.substring(0, 10), TOKEN.substring(1),
+            TOKEN + "x", TOKEN + TOKEN, TOKEN.toUpperCase(Locale.ROOT)}) {
+            assertStatus(401, send("GET /status HTTP/1.1\r\nAuthorization: Bearer " + token
+                    + "\r\n\r\n"));
+        }
+    }
+
+    @Test
     public void anEmptyTokenLetsNobodyIn() throws Exception {
         backend.saved.remove(Setting.REST_TOKEN);
         assertStatus(401, call("GET", "/status", ""));
@@ -278,6 +291,26 @@ public class HttpServerTest {
     }
 
     @Test
+    public void keepsFewRefusedConnectionsAndNotForLong() throws Exception {
+        List<Socket> silent = new ArrayList<>();
+        try {
+            int most = 0;
+            for (int i = 0; i < 60; i++) {
+                silent.add(connectFrom("127.0.0.2"));
+                most = Math.max(most, server.refusedConnections());
+            }
+            for (int i = 0; i < 100 && server.refusedConnections() > 0; i++) {
+                most = Math.max(most, server.refusedConnections());
+                Thread.sleep(20);
+            }
+            assertTrue("" + most, most > 0 && most <= 20);
+            assertEquals(0, server.refusedConnections());
+        } finally {
+            close(silent);
+        }
+    }
+
+    @Test
     public void oneAtATimeIsNeverTooMany() throws Exception {
         ExecutorService six = Executors.newFixedThreadPool(6);
         try {
@@ -359,7 +392,10 @@ public class HttpServerTest {
             for (int i = 0; i < 16; i++) {
                 silent.add(connectFrom("127.0.0." + (2 + i / 6)));
             }
-            assertStatus(503, call("GET", "/status", ""));
+            // More than one address can have, so each has to give its place back.
+            for (int i = 0; i < 7; i++) {
+                assertStatus(503, call("GET", "/status", ""));
+            }
         } finally {
             close(silent);
         }

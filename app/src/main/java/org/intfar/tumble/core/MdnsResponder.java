@@ -53,7 +53,7 @@ public final class MdnsResponder {
 
     private final String name;
     private final Network network;
-    private final Random random = new Random();
+    private final Random random;
     private final Thread thread;
     private volatile boolean stopped;
     private volatile String host = "";
@@ -63,12 +63,13 @@ public final class MdnsResponder {
 
     /** @param name the wanted host name, without {@code .local} */
     public MdnsResponder(String name) {
-        this(name, new RealNetwork());
+        this(name, new RealNetwork(), new Random());
     }
 
-    MdnsResponder(String name, Network network) {
+    MdnsResponder(String name, Network network, Random random) {
         this.name = name;
         this.network = network;
+        this.random = random;
         thread = new Thread(this::run, "mdns");
         thread.setDaemon(true);
         thread.start();

@@ -10,8 +10,11 @@ import java.util.List;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
 
 /** Each test saves from one monitor and webhook and continues in new ones. */
+@RunWith(RobolectricTestRunner.class)
 public class SavedStateTest {
     private static final long WALL = 1_800_000_000_000L;
     private static final long MINUTE = 60_000;

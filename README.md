@@ -62,7 +62,8 @@ internet. You can switch it off in Settings. See [SECURITY.md](SECURITY.md).
 
 ## Build
 
-You need JDK 17 or later and the Android SDK.
+You need JDK 21 or later and the Android SDK. The first run of the tests downloads two
+versions of Android, about 300 MB.
 
 ```sh
 ./gradlew testDebugUnitTest lintDebug assembleDebug
