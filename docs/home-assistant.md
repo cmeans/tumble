@@ -34,10 +34,28 @@ stopped, that alert comes about 10 minutes after the start.
    alert.
 5. Check the configuration under **Developer tools**, then restart Home Assistant.
 6. In the app's Settings, set the webhook **URL** to
-   `http://homeassistant.local:8123/api/webhook/your-webhook-id`. If the name doesn't
-   work, use the IP address. To paste it from a computer instead, set `webhook_url` with
-   the [REST API](api.md#settings).
+   `http://192.168.1.20:8123/api/webhook/your-webhook-id`, with Home Assistant's own IP
+   address. Reserve that address in your router, so it doesn't change. Old phones usually
+   can't find names such as `homeassistant.local`. To paste the URL from a computer
+   instead, set `webhook_url` with the [REST API](api.md#settings).
 7. Tap **Send a test** on the main screen. If the alert arrives, the others will too.
+
+## More than one phone
+
+The package is for one phone: a second one would overwrite its state. For each other phone,
+choose a name that no other phone has. The steps use `washer` as an example:
+
+1. Add a copy of `tumble.yaml` under another name, such as `washer.yaml`.
+2. In the copy, replace every `tumble_` with `washer_`, and every `Tumble` with `Washer`.
+   Match upper and lower case.
+3. Add a different `washer_webhook_id` to `secrets.yaml`, and restart Home Assistant.
+4. In the app on that phone, use the new webhook ID in the **URL**, and change the
+   **Device name**. The "done" alert uses that name.
+
+## If the motion sensor stops
+
+Some phones turn it off with the screen. Turn on **Keep the screen on** in the app's
+Settings. It stays dimmed.
 
 ## If nothing arrives
 

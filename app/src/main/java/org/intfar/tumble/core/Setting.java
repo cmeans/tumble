@@ -140,7 +140,7 @@ public enum Setting {
     }
 
     private String url(String value) throws InvalidSettingException {
-        String rule = "must look like http://homeassistant.local:8123/api/webhook/your-id";
+        String rule = "must look like http://192.168.1.20:8123/api/webhook/your-id";
         try {
             URI uri = new URI(value);
             boolean web = "http".equalsIgnoreCase(uri.getScheme())
