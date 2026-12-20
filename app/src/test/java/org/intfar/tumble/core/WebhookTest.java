@@ -359,6 +359,27 @@ public class WebhookTest {
     }
 
     @Test
+    public void refusalsByTheOldServerDoNotCountForTheNewOne() throws Exception {
+        refused = "done";
+        webhook.setUrl(url());
+        webhook.sendEvent("done");
+        assertRetries("done");
+        beforeAnswer = () -> {
+            beforeAnswer = () -> { };
+            webhook.setUrl(url() + "&new");
+            webhook.sendCheckIn("now");
+        };
+        String request = next();
+        while (!request.endsWith(" now")) {
+            request = next();
+        }
+        // The new server has refused it only once, so it must still be waiting.
+        refused = "none";
+        waitUntilEmpty();
+        assertEquals(0, webhook.dropped());
+    }
+
+    @Test
     public void aBurstDoesNotRepeatEverythingForEachMessage() throws Exception {
         answer = 404;
         beforeAnswer = () -> {
