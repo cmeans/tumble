@@ -39,6 +39,15 @@ LATE = ["Tumble", "The phone has stopped checking in."]
 HOT = ["Tumble", "The phone's battery is getting hot. Move it somewhere cooler."]
 # Sent by an automation in config/configuration.yaml, not by tumble.yaml.
 PROBLEM = ["Test", "The sensor problem is on."]
+STARTED = ["Test", "Home Assistant started."]
+STOPPED = ["Tumble", "The phone's motion sensor has stopped."]
+# What tumble.yaml waits for, and shorter waits for this test.
+SHORTER = {
+    "60 + [300,": "10 + [0,",
+    '"00:10:00"': '"00:00:10"',
+    '"00:10:10"': '"00:00:12"',
+}
+LONGEST_WAIT = 12
 
 
 def stop_on_signals():
@@ -84,7 +93,10 @@ def engine(*arguments, check=True):
 class HomeAssistant:
     def __init__(self, container):
         self.container = container
-        port = engine("port", container, "8123").stdout.split()[-1].rsplit(":", 1)[1]
+        self.find_port()
+
+    def find_port(self):
+        port = engine("port", self.container, "8123").stdout.split()[-1].rsplit(":", 1)[1]
         self.url = f"http://127.0.0.1:{port}"
 
     def log(self):
@@ -97,10 +109,21 @@ class HomeAssistant:
             with contextlib.suppress(OSError):
                 self.send("test")
             time.sleep(2)
-            if self.alerts():
+            if TEST in self.alerts():
                 time.sleep(2)
                 return
         raise SystemExit("Home Assistant didn't start:\n" + self.log())
+
+    def restart(self):
+        """Restarts it with its saved states, and returns how many alerts came before."""
+        before = self.alerts()
+        engine("restart", "--time", "60", self.container)
+        self.find_port()
+        for _ in range(120):
+            if self.alerts().count(STARTED) > before.count(STARTED):
+                return len(before)
+            time.sleep(1)
+        raise SystemExit("Home Assistant didn't start again:\n" + self.log())
 
     def send(self, event, state="idle", celsius=31, sensor_ok=True, interval=300):
         # Written by hand: keep it in step with TumbleService.message().
@@ -155,7 +178,12 @@ def home_assistant(units):
         with tempfile.TemporaryDirectory() as folder:
             config = pathlib.Path(folder) / "config"
             shutil.copytree(HERE / "config", config)
-            shutil.copy(HERE.parent / "tumble.yaml", config)
+            package = (HERE.parent / "tumble.yaml").read_text(encoding="utf-8")
+            for wait, shorter in SHORTER.items():
+                if wait not in package:
+                    raise SystemExit(f"tumble.yaml no longer has {wait}.")
+                package = package.replace(wait, shorter)
+            (config / "tumble.yaml").write_text(package, encoding="utf-8")
             (config / "secrets.yaml").write_text(
                 f"units: {units}\ntumble_webhook_id: test-webhook\n"
             )
@@ -173,7 +201,6 @@ def check(units):
     with home_assistant(units) as ha:
 
         def expect(step, wanted, **message):
-            nonlocal failures
             before = len(ha.alerts())
             ha.send(**message)
             deadline = time.monotonic() + 30
@@ -181,13 +208,17 @@ def check(units):
                 time.sleep(0.5)
             # Long enough for an alert that shouldn't come.
             time.sleep(3)
+            report(step, wanted, before)
+
+        def report(step, wanted, before):
+            nonlocal failures
             got = ha.alerts()[before:]
             # Alerts sent together can arrive in any order.
             ok = sorted(got) == sorted(wanted)
             failures += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {units}: {step}" + ("" if ok else f": {got}"))
 
-        early = [alert for alert in ha.alerts() if alert != TEST]
+        early = [alert for alert in ha.alerts() if alert not in (TEST, STARTED)]
         if early:
             failures += 1
             print(f"FAIL {units}: the first message set off {early}")
@@ -211,6 +242,26 @@ def check(units):
         expect("starting again is quiet", [], event="running", state="running")
         expect("three alerts at once all arrive", [DONE, HOT, LATE],
                event="done", state="done", celsius=46, interval=-11 * 60)
+
+        def expect_after_restart(step, wanted, **message):
+            before = ha.restart()
+            if message:
+                time.sleep(1)
+                ha.send(**message)
+            time.sleep(LONGEST_WAIT + 5)
+            report(step, [STARTED, *wanted], before)
+
+        expect_after_restart("a phone that's silent at the start sends one alert", [LATE])
+        expect_after_restart("a phone that comes back after the start is quiet", [],
+                             event="check_in")
+        expect_after_restart("a phone that wasn't late at the start is quiet", [])
+        expect_after_restart("a phone that goes silent after the start sends one alert", [LATE],
+                             event="check_in", interval=-11 * 60)
+        expect("a motion sensor that stays stopped sends one alert", [PROBLEM, STOPPED],
+               event="check_in", sensor_ok=False)
+        expect_after_restart("one that was stopped at the start sends one alert", [STOPPED])
+        expect_after_restart("one that works again after the start is quiet", [],
+                             event="check_in")
         errors = [line for line in ha.log().splitlines() if " ERROR " in line]
         if errors:
             failures += 1

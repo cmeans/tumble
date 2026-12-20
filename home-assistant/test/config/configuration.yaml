@@ -10,7 +10,7 @@ logger:
 notify:
   - platform: capture
     name: notify
-# The real alert for this waits 10 minutes, so check the sensor behind it instead.
+# The real alert for this comes later, so check the sensor behind it too.
 automation test:
   - alias: "Test: sensor problem"
     triggers:
@@ -22,3 +22,13 @@ automation test:
         data:
           title: Test
           message: The sensor problem is on.
+  # Tells run.py that Home Assistant has started, without a message from the phone.
+  - alias: "Test: started"
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: notify.notify
+        data:
+          title: Test
+          message: Home Assistant started.

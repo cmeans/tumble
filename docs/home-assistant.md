@@ -8,6 +8,10 @@ the state, shaking level, battery and last check-in, and alerts for when:
 - the phone's check-in is 10 minutes late, its battery gets hot, or its motion sensor
   stops
 
+If the phone was already late when Home Assistant started, it first gets one more interval
+and a minute to check in, so 6 minutes by default. If the motion sensor had already
+stopped, that alert comes about 10 minutes after the start.
+
 ## Set it up
 
 1. If you don't use packages yet, add this to `configuration.yaml`:
