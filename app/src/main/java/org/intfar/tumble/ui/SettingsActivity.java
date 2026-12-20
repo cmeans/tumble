@@ -22,10 +22,10 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        findViewById(android.R.id.content).setFitsSystemWindows(true);
+        setContentView(R.layout.settings);
         if (saved == null) {
             getFragmentManager().beginTransaction()
-                    .replace(android.R.id.content, new SettingsFragment())
+                    .replace(R.id.settings_list, new SettingsFragment())
                     .commit();
         }
     }
