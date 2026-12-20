@@ -4,6 +4,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -26,27 +27,33 @@ public final class LocalAddress {
                 return null;
             }
             List<NetworkInterface> networks = Collections.list(interfaces);
+            List<InetAddress> addresses = new ArrayList<>();
             for (String prefix : PREFERRED) {
                 for (NetworkInterface network : networks) {
-                    InetAddress address = network.getName().startsWith(prefix)
-                            ? addressOf(network) : null;
-                    if (address != null) {
-                        return address;
+                    if (network.getName().startsWith(prefix)) {
+                        addresses.addAll(Collections.list(network.getInetAddresses()));
                     }
                 }
             }
+            return choose(addresses);
         } catch (SocketException e) {
             return null;
         }
-        return null;
     }
 
-    private static InetAddress addressOf(NetworkInterface network) {
-        for (InetAddress address : Collections.list(network.getInetAddresses())) {
-            if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
+    /** Prefers a private address, but some networks give out public or shared ones. */
+    static InetAddress choose(List<InetAddress> addresses) {
+        InetAddress other = null;
+        for (InetAddress address : addresses) {
+            if (!(address instanceof Inet4Address) || address.isLoopbackAddress()
+                    || address.isLinkLocalAddress() || address.isAnyLocalAddress()) {
+                continue;
+            }
+            if (address.isSiteLocalAddress()) {
                 return address;
             }
+            other = other == null ? address : other;
         }
-        return null;
+        return other;
     }
 }

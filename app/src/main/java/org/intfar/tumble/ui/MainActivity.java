@@ -134,7 +134,8 @@ public final class MainActivity extends Activity {
         meter.show(monitor.levelMg(), settings.thresholdMg());
         level.setText(monitor.sensorOk()
                 ? getString(R.string.level, monitor.levelMg(), settings.thresholdMg())
-                : getString(R.string.sensor_stalled));
+                : getString(service.hasAccelerometer()
+                        ? R.string.sensor_stalled : R.string.sensor_missing));
         webhook.setText(describeWebhook(service));
         rest.setText(describeRest(service, settings));
     }
@@ -183,7 +184,8 @@ public final class MainActivity extends Activity {
         int suggestion = service.suggestThreshold();
         AlertDialog.Builder dialog = new AlertDialog.Builder(this);
         if (suggestion == 0) {
-            dialog.setMessage(R.string.calibrate_too_still)
+            dialog.setMessage(service.hasAccelerometer()
+                            ? R.string.calibrate_too_still : R.string.sensor_missing)
                     .setPositiveButton(android.R.string.ok, null);
         } else {
             dialog.setTitle(R.string.calibrate_title)
