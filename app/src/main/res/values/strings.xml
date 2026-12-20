@@ -16,7 +16,7 @@
     <string name="webhook_not_set">Webhook: not set up. Add its URL in Settings.</string>
     <string name="webhook_waiting">Webhook: connecting…</string>
     <string name="webhook_ok">Webhook: reached %1$s ago</string>
-    <string name="webhook_error">Webhook: can’t reach it (%1$s). Retrying.</string>
+    <string name="webhook_error">Webhook: the last message wasn’t delivered (%1$s). Retrying.</string>
     <string name="rest_at">REST: %1$s</string>
     <string name="rest_at_host">REST: %1$s\n(%2$s)</string>
     <string name="rest_no_wifi">REST: waiting for Wi-Fi</string>
@@ -31,6 +31,7 @@
     <string name="test">Send a test</string>
     <string name="test_sent">Test queued</string>
     <string name="reset">Reset to idle</string>
+    <string name="reset_confirm">Tumble forgets the current or last run and goes back to idle.</string>
     <string name="start">Start monitoring</string>
     <string name="stop">Stop monitoring</string>
 
@@ -47,8 +48,8 @@
     <string name="device_name">Device name</string>
     <string name="check_in_seconds">Check in every (seconds)</string>
     <string name="section_rest">REST interface</string>
-    <string name="rest_enabled">Allow access over the network</string>
-    <string name="host_name">Name on your network (.local is added)</string>
+    <string name="rest_enabled">Allow network access</string>
+    <string name="host_name">Network name, before .local</string>
     <string name="rest_port">Port</string>
     <string name="rest_token">Token</string>
     <string name="not_set">Not set</string>
@@ -58,6 +59,6 @@
     <string name="replace_token">Anything using the old token will stop working.</string>
 
     <string name="sensors">Sensors</string>
-    <string name="sensors_intro">The shaking level, battery and Wi-Fi signal are always shared over REST and with the webhook. Tick anything else you want to share. Detection uses the accelerometer either way.</string>
+    <string name="sensors_intro">Everything ticked is shared over REST and with the webhook, and so is the shaking level. Detection uses the accelerometer either way.</string>
     <string name="sensor_row" translatable="false">%1$s\n%2$s</string>
 </resources>

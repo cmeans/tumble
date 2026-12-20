@@ -4,6 +4,7 @@ import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.os.Handler;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -17,6 +18,10 @@ import org.json.JSONObject;
 
 /** Every reading this phone offers, and which of them are being shared. */
 public final class SensorHub {
+    /** In every message anyway, so there's no choice to offer. */
+    private static final Set<String> ALWAYS_SHARED = Collections.unmodifiableSet(
+            new LinkedHashSet<>(Arrays.asList(BatterySource.KEY, WifiSource.KEY)));
+
     private final Map<String, ReadingSource> sources = new LinkedHashMap<>();
     private volatile Set<String> shared = Collections.emptySet();
 
@@ -55,8 +60,23 @@ public final class SensorHub {
         return Collections.unmodifiableCollection(sources.values());
     }
 
+    /** True if the owner can't stop sharing a source. */
+    public static boolean isAlwaysShared(String key) {
+        return ALWAYS_SHARED.contains(key);
+    }
+
     /** Starts sources that have become shared and stops those that no longer are. */
-    public synchronized void share(Set<String> wanted, Handler handler) {
+    public void share(Set<String> chosen, Handler handler) {
+        Set<String> wanted = new LinkedHashSet<>(ALWAYS_SHARED);
+        wanted.addAll(chosen);
+        run(wanted, handler);
+    }
+
+    public void stop() {
+        run(Collections.<String>emptySet(), null);
+    }
+
+    private synchronized void run(Set<String> wanted, Handler handler) {
         Set<String> next = new LinkedHashSet<>();
         for (ReadingSource source : sources.values()) {
             boolean was = shared.contains(source.key());

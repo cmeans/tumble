@@ -2,15 +2,15 @@
 <!-- Keys match org.intfar.tumble.core.Setting, which also holds the defaults and rules. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/section_detection">
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="number"
             android:key="threshold_mg"
             android:title="@string/threshold" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="number"
             android:key="start_seconds"
             android:title="@string/start_seconds" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="number"
             android:key="stop_seconds"
             android:title="@string/stop_seconds" />
@@ -20,16 +20,16 @@
             android:title="@string/keep_screen_on" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/section_webhook">
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:hint="@string/webhook_url_hint"
             android:inputType="textUri"
             android:key="webhook_url"
             android:title="@string/webhook_url" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="textCapWords"
             android:key="device_name"
             android:title="@string/device_name" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="number"
             android:key="check_in_seconds"
             android:title="@string/check_in_seconds" />
@@ -39,11 +39,11 @@
             android:defaultValue="true"
             android:key="rest_enabled"
             android:title="@string/rest_enabled" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="textNoSuggestions"
             android:key="host_name"
             android:title="@string/host_name" />
-        <EditTextPreference
+        <org.intfar.tumble.ui.SettingPreference
             android:inputType="number"
             android:key="rest_port"
             android:title="@string/rest_port" />

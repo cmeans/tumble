@@ -7,6 +7,7 @@ import static org.junit.Assert.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Random;
 import org.junit.Test;
 
@@ -20,14 +21,14 @@ public class MdnsMessageTest {
 
     @Test
     public void queriesSurviveARoundTrip() throws Exception {
-        MdnsMessage message = parse(MdnsMessage.query(HOST));
+        MdnsMessage message = parse(MdnsMessage.probe(HOST, IP));
         assertEquals(1, message.questions.size());
         assertTrue(message.questions.get(0).wantsAddress());
     }
 
     @Test
     public void skipsOtherNames() throws Exception {
-        assertEquals(0, parse(MdnsMessage.query("other.local")).questions.size());
+        assertEquals(0, parse(MdnsMessage.probe("other.local", IP)).questions.size());
         assertEquals(0, parse(MdnsMessage.answer("other.local", IP)).addresses.size());
     }
 
@@ -36,6 +37,18 @@ public class MdnsMessageTest {
         MdnsMessage message = parse(MdnsMessage.answer(HOST, IP));
         assertEquals(1, message.addresses.size());
         assertArrayEquals(IP, message.addresses.get(0).ipv4);
+    }
+
+    @Test
+    public void givingANameUpIsNotClaimingIt() throws Exception {
+        assertEquals(0, parse(MdnsMessage.goodbye(HOST, IP)).addresses.size());
+    }
+
+    @Test
+    public void probesSayWhichAddressTheyAreFor() {
+        byte[] probe = MdnsMessage.probe(HOST, IP);
+        assertEquals(1, probe[9]); // One record in the authority section.
+        assertArrayEquals(IP, Arrays.copyOfRange(probe, probe.length - 4, probe.length));
     }
 
     @Test
@@ -96,7 +109,7 @@ public class MdnsMessageTest {
         assertRefused("Truncated packet", new byte[] {0, 0, (byte) 0x84, 0, 0, 0, 1, (byte) 0xf4,
             0, 0, 0, 0});
         // A question can list any number of answers it already has. They aren't read.
-        byte[] query = MdnsMessage.query(HOST);
+        byte[] query = MdnsMessage.probe(HOST, IP);
         query[6] = 2;
         assertEquals(1, parse(query).questions.size());
     }

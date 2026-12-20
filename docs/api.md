@@ -81,9 +81,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" \
 | `start_seconds` | 10 to 3600 | 120 |
 | `stop_seconds` | 10 to 3600 | 300 |
 | `check_in_seconds` | 30 to 86400 | 300 |
-| `device_name` | 1 to 40 characters | `Dryer` |
+| `device_name` | 1 to 40 characters, at least one of them visible | `Dryer` |
 | `host_name` | Up to 50 letters, digits or hyphens | `tumble` |
-| `webhook_url` | A full `http` or `https` URL, or empty | Empty |
+| `webhook_url` | A full `http` or `https` URL, or empty. Use an IP address if the server's name has an underscore | Empty |
 
 A load is done once the phone was still for 80% of `stop_seconds`, so set it to at least
 1.5 times the longest pause mid-cycle, or more if pauses come close together.
@@ -100,7 +100,8 @@ The token, port and shared sensors can only be changed on the phone.
 The phone gets its address from your router (DHCP), so it can change. Tumble announces
 itself on the local network with multicast DNS, so `tumble.local` always leads to the
 current one. If the name is taken, for example by a second phone, it becomes
-`tumble-2.local`. You can choose another name in Settings.
+`tumble-2.local`. That can take a minute or so to notice if the network loses packets. You can
+choose another name in Settings.
 
 Multicast doesn't cross between networks or VLANs, and some routers block it between
 Wi-Fi and wired devices. If `tumble.local` doesn't work for you, reserve an address for
@@ -120,7 +121,8 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 - `time`: when Tumble made the message. For `running` and `done`, that's when the change was
   confirmed; `state_since` says about when it began
 - `check_in_seconds`: the longest wait until the next message, unless something is wrong
-- `readings`: the values of each shared sensor, by key
+- `readings`: the values of each shared sensor, by key. Battery and Wi-Fi signal are always
+  shared
 
 Events are retried, in order, until they're delivered. If the server refuses one (a 4xx
 answer other than 408 or 429), Tumble goes on to the next and tries the refused one again

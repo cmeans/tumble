@@ -139,7 +139,8 @@ public final class HttpServer {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_TIMEOUT_MS);
         InputStream in = new BufferedInputStream(raw);
         String[] lines = readHead(in, deadline).split("\r\n");
-        String[] start = lines[0].split(" ");
+        // Nothing but blank lines leaves no lines at all.
+        String[] start = lines.length == 0 ? lines : lines[0].split(" ");
         if (start.length != 3 || !start[2].startsWith("HTTP/1.")) {
             throw new BadRequest(400, "That isn't an HTTP request");
         }

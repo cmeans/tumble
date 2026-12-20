@@ -59,7 +59,7 @@ Settings. It stays dimmed.
 
 ## If nothing arrives
 
-- **The app says it can't reach the webhook:** check the URL. Old phones often
+- **The app says the last message wasn't delivered:** check the URL. Old phones often
   can't use modern HTTPS, so use plain HTTP inside your home.
 - **The app says it reached the webhook, but nothing happens:** the webhook ID is
   probably wrong. Home Assistant accepts any ID and only mentions unknown ones in its

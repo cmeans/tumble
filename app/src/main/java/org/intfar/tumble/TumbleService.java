@@ -19,7 +19,6 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import java.io.IOException;
-import java.util.Collections;
 import java.util.Map;
 import org.intfar.tumble.core.Api;
 import org.intfar.tumble.core.HttpServer;
@@ -178,7 +177,7 @@ public final class TumbleService extends Service
         store.removeListener(this);
         handler.removeCallbacksAndMessages(null);
         handler.post(() -> {
-            sensors.share(Collections.<String>emptySet(), handler);
+            sensors.stop();
             stopServer();
             setHostName("");
             setScreenLock(false);
