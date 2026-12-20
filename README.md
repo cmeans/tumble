@@ -19,9 +19,10 @@ for anything that shakes while it runs: washers, pumps, fans, compressors.
 
 ## Install
 
-1. Build the APK (below), or download one from the Releases page if there is one.
-2. Install it with `adb install`, or open it on the phone after allowing unknown
-   sources.
+1. Download the APK from the [latest release](https://github.com/cmeans/tumble/releases/latest),
+   or [build it](#build).
+2. Install it with `adb install`, or copy it to the phone and open it there after
+   allowing unknown sources. Old phones often can't download from GitHub themselves.
 3. Open Tumble. It starts monitoring right away.
 4. Turn off the phone's screen lock (PIN, pattern or password). With one, many phones
    don't let Tumble start after a restart until someone unlocks them. Without one, anyone
@@ -69,7 +70,8 @@ versions of Android, about 300 MB.
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/`.
+The APK is written to `app/build/outputs/apk/debug/`. Its signature differs from the
+released one's, so uninstall one before you install the other. That deletes the settings.
 
 ## Contribute
 
