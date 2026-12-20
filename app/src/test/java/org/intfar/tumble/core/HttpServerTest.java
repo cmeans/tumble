@@ -297,6 +297,9 @@ public class HttpServerTest {
             int most = 0;
             for (int i = 0; i < 60; i++) {
                 silent.add(connectFrom("127.0.0.2"));
+                if (i >= 6) {
+                    start(silent.get(i)); // Its answer means it has been refused.
+                }
                 most = Math.max(most, server.refusedConnections());
             }
             for (int i = 0; i < 100 && server.refusedConnections() > 0; i++) {

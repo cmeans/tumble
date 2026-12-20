@@ -14,16 +14,19 @@ import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.net.wifi.WifiManager;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.intfar.tumble.core.MachineState;
@@ -199,6 +202,50 @@ public class TumbleServiceTest {
     }
 
     @Test
+    public void savesTheLastChangeWhenItStops() throws Exception {
+        start();
+        shake(STRONG, 30);
+        expect("running");
+        // Keeps its thread busy, so that only stopping can save the reset.
+        Handler handler = ReflectionHelpers.getField(service, "handler");
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        handler.post(() -> {
+            busy.countDown();
+            try {
+                stopped.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(busy.await(10, TimeUnit.SECONDS));
+        service.reset();
+        stop();
+        stopped.countDown();
+        handler.getLooper().getThread().join(10_000);
+        start();
+        assertEquals(MachineState.IDLE, service.monitor().state());
+    }
+
+    @Test
+    public void keepsTheScreenOnOnlyIfAsked() {
+        start();
+        PowerManager.WakeLock screenLock = ReflectionHelpers.getField(service, "screenLock");
+        assertFalse(screenLock.isHeld());
+        store.save(Setting.KEEP_SCREEN_ON, "true");
+        runFor(0);
+        assertTrue(screenLock.isHeld());
+        store.save(Setting.KEEP_SCREEN_ON, "false");
+        runFor(0);
+        assertFalse(screenLock.isHeld());
+        store.save(Setting.KEEP_SCREEN_ON, "true");
+        runFor(0);
+        assertTrue(screenLock.isHeld());
+        stop();
+        assertFalse(screenLock.isHeld());
+    }
+
+    @Test
     public void aSensorThatStopsFinishesNothing() throws Exception {
         start();
         shake(STRONG, 30);
@@ -267,8 +314,21 @@ public class TumbleServiceTest {
         assertTrue(sensors.getListeners().isEmpty());
         assertEquals(0, locks());
         assertFalse(cpuLock.isHeld());
-        try (ServerSocket again = new ServerSocket(port)) {
-            assertEquals(port, again.getLocalPort());
+        waitUntilFree(port);
+    }
+
+    /** A closed port is only free once the thread that was waiting there has noticed. */
+    private static void waitUntilFree(int port) throws Exception {
+        for (int i = 0; ; i++) {
+            try {
+                new ServerSocket(port).close();
+                return;
+            } catch (BindException e) {
+                if (i == 500) {
+                    throw e;
+                }
+                Thread.sleep(20);
+            }
         }
     }
 
@@ -307,8 +367,6 @@ public class TumbleServiceTest {
         assertEquals(401, status(port, token.substring(1)));
         store.save(Setting.REST_ENABLED, "false");
         runFor(0);
-        try (ServerSocket again = new ServerSocket(port)) {
-            assertEquals(port, again.getLocalPort());
-        }
+        waitUntilFree(port);
     }
 }

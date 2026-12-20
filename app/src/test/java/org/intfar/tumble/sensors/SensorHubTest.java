@@ -101,9 +101,14 @@ public class SensorHubTest {
     }
 
     @Test
-    public void ignoresUnknownSensorsAndStopsThemAll() throws Exception {
+    public void ignoresUnknownSensorsAndRestartsAndStopsTheOthers() throws Exception {
         hub.share(new HashSet<>(Arrays.asList("light", "no_such_thing")), handler);
         assertFalse(hub.sharedReadings().has("no_such_thing"));
+        // As some phones do when the screen turns off.
+        ((SensorManager) context.getSystemService(Context.SENSOR_SERVICE))
+                .unregisterListener(manager.getListeners().get(0));
+        measure(30);
+        assertTrue(hub.sharedReadings().isNull("light"));
         hub.restart(handler);
         measure(40);
         assertEquals(40, hub.sharedReadings().getJSONObject("light").getDouble("value"), 0);
