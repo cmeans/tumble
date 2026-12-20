@@ -24,7 +24,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 # Dependabot doesn't update this one. Raise it by hand now and then.
-IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.2"
+# 2026.12.2. The digest makes sure it's always the same image.
+IMAGE = ("ghcr.io/home-assistant/home-assistant@sha256:"
+         "03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d")
 HERE = pathlib.Path(__file__).resolve().parent
 CHOSEN = os.environ.get("CONTAINER_ENGINE")
 ENGINE = shutil.which(CHOSEN) if CHOSEN else shutil.which("podman") or shutil.which("docker")

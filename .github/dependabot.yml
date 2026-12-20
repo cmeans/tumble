@@ -8,6 +8,9 @@ updates:
       # Gradle and the Android plugin often need each other's newer version.
       gradle:
         patterns: ["*"]
+    ignore:
+      # Robolectric needs exactly the versions in app/build.gradle.
+      - dependency-name: "org.robolectric:android-all-instrumented"
   - package-ecosystem: github-actions
     directory: /
     schedule:

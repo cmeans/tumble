@@ -8,7 +8,10 @@ import static org.junit.Assert.fail;
 import java.util.Map;
 import org.json.JSONObject;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
 
+@RunWith(RobolectricTestRunner.class)
 public class SettingsTest {
     private static final String ID = "0123456789abcdef";
 

@@ -5,8 +5,11 @@ plugins {
 // Release signing is optional: without keystore.properties the release build is
 // simply unsigned. The path can point outside the repo:
 //   ./gradlew assembleRelease -Ptumble.keystoreProperties=/path/to/keystore.properties
-def keystoreFile = file(providers.gradleProperty('tumble.keystoreProperties')
-        .getOrElse("$rootDir/keystore.properties"))
+def keystorePath = providers.gradleProperty('tumble.keystoreProperties')
+def keystoreFile = file(keystorePath.getOrElse("$rootDir/keystore.properties"))
+if (keystorePath.present && !keystoreFile.file) {
+    throw new GradleException("tumble.keystoreProperties: there is no file $keystoreFile")
+}
 def keystore = new Properties()
 if (keystoreFile.exists()) {
     keystoreFile.withInputStream { keystore.load(it) }
@@ -57,16 +60,44 @@ android {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
     lint {
         abortOnError = true
     }
 }
 
+configurations {
+    // Two versions of one library, so each needs its own.
+    androidForTests { transitive = false }
+    androidForTests2 { transitive = false }
+}
+
 dependencies {
     // The app itself has no dependencies.
     testImplementation 'junit:junit:4.13.2'
-    // org.json is only a stub in the Android test jar; tests need the real one.
-    testImplementation 'org.json:json:20261213'
+    // Runs tests with Android's own code, such as its org.json, instead of stubs.
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    // Android 7 and 16. Robolectric would download these itself, but unchecked. A newer
+    // Robolectric may want others: it names them when they're missing.
+    androidForTests 'org.robolectric:android-all-instrumented:7.0.0_r1-robolectric-r1-i7'
+    androidForTests2 'org.robolectric:android-all-instrumented:16-robolectric-13921718-2-i7'
+}
+
+def copyAndroidForTests = tasks.register('copyAndroidForTests', Sync) {
+    from configurations.androidForTests, configurations.androidForTests2
+    into layout.buildDirectory.dir('android-for-tests')
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn copyAndroidForTests
+    systemProperty 'robolectric.offline', 'true'
+    systemProperty 'robolectric.dependency.dir',
+            layout.buildDirectory.dir('android-for-tests').get().asFile.path
 }
 
 tasks.withType(JavaCompile).configureEach {

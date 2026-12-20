@@ -14,6 +14,7 @@ import java.net.SocketAddress;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -92,6 +93,7 @@ public class MdnsResponderTest {
     /** The name the other device has, or null. */
     private volatile String taken;
     private final FakeNetwork network = new FakeNetwork();
+    private Random random = new Random();
     private MdnsResponder responder;
 
     private static InetAddress ours() {
@@ -175,8 +177,8 @@ public class MdnsResponderTest {
     public void twoPhonesEndUpWithDifferentNames() throws Exception {
         SharedNetwork shared = new SharedNetwork();
         shared.split = true;
-        responder = new MdnsResponder("tumble", shared.phone(50));
-        MdnsResponder other = new MdnsResponder("tumble", shared.phone(60));
+        responder = new MdnsResponder("tumble", shared.phone(50), new Random());
+        MdnsResponder other = new MdnsResponder("tumble", shared.phone(60), new Random());
         try {
             waitForHost("tumble.local");
             Thread.sleep(100);
@@ -218,8 +220,28 @@ public class MdnsResponderTest {
         assertTrue("" + probes, probes >= 4 && probes <= 5);
     }
 
+    @Test
+    public void waitsARandomTimeBeforeTryingANameAgain() throws Exception {
+        random = new Random() {
+            @Override
+            public int nextInt(int limit) {
+                return limit - 1;
+            }
+        };
+        start();
+        waitForHost("tumble.local");
+        sent.clear();
+        long gaveUp = System.nanoTime();
+        arriving.add(packet(MdnsMessage.answer("tumble.local", THEIRS), MdnsResponder.PORT));
+        while (!isQuestion(sent.poll(10, TimeUnit.SECONDS).message, "tumble.local")) {
+            // Only its next question matters.
+        }
+        long waited = (System.nanoTime() - gaveUp) / 1_000_000L;
+        assertTrue("" + waited, waited >= 1_900);
+    }
+
     private void start() {
-        responder = new MdnsResponder("tumble", network);
+        responder = new MdnsResponder("tumble", network, random);
     }
 
     private void waitForHost(String host) throws InterruptedException {
