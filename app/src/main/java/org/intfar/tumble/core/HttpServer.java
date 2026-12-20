@@ -10,10 +10,14 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -25,9 +29,19 @@ import java.util.concurrent.TimeUnit;
 public final class HttpServer {
     static final int MAX_HEAD_BYTES = 8 * 1024;
     static final int MAX_BODY_BYTES = 16 * 1024;
+    private static final int MAX_AT_ONCE = 8;
+    private static final int MAX_WAITING = 8;
+    /** Fewer than can be served at once, so one address can't take every place. */
+    private static final int MAX_PER_ADDRESS = 6;
+    /** A client has no reason to wait once it's connected. */
+    private static final int FIRST_READ_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
     private static final long REQUEST_TIMEOUT_MS = 10_000;
-    private static final int REFUSAL_TIMEOUT_MS = 100;
+    /** For the answer too. The log takes a while over bad Wi-Fi. */
+    private static final long CONNECTION_TIMEOUT_MS = 60_000;
+    /** How long a refused connection stays open, for how many at once. */
+    private static final int REFUSAL_MS = 100;
+    private static final int MAX_REFUSED = 20;
 
     private static final class BadRequest extends Exception {
         private static final long serialVersionUID = 1L;
@@ -42,11 +56,24 @@ public final class HttpServer {
     private final Api api;
     private final ServerSocket socket = new ServerSocket();
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(
-            4, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(8));
+            MAX_AT_ONCE, MAX_AT_ONCE, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<Runnable>(MAX_WAITING));
+    private final ScheduledThreadPoolExecutor watchdog = new ScheduledThreadPoolExecutor(1);
+    private final long connectionTimeoutMs;
+    /** Connections being served or waiting for it. Also the lock for {@link #stopped}. */
+    private final Set<Socket> clients = new HashSet<>();
+    /** Connections that were told so and are about to be closed. Same lock. */
+    private final Set<Socket> refused = new HashSet<>();
+    private boolean stopped;
 
     /** Starts listening on every network interface. Use port 0 for any free one. */
     public HttpServer(int port, Api api) throws IOException {
+        this(port, api, CONNECTION_TIMEOUT_MS);
+    }
+
+    HttpServer(int port, Api api, long connectionTimeoutMs) throws IOException {
         this.api = api;
+        this.connectionTimeoutMs = connectionTimeoutMs;
         workers.allowCoreThreadTimeOut(true);
         try {
             socket.setReuseAddress(true);
@@ -64,16 +91,33 @@ public final class HttpServer {
         return socket.getLocalPort();
     }
 
+    /** Stops listening and ends every connection. */
     public void stop() {
-        closeQuietly();
-        workers.shutdownNow();
-    }
-
-    private void closeQuietly() {
         try {
             socket.close();
         } catch (IOException ignored) {
             // Nothing useful can be done about a failed close.
+        }
+        workers.shutdownNow();
+        watchdog.shutdownNow();
+        synchronized (clients) {
+            stopped = true;
+            for (Socket client : clients) {
+                closeQuietly(client);
+            }
+            for (Socket client : refused) {
+                closeQuietly(client);
+            }
+            clients.clear();
+            refused.clear();
+        }
+    }
+
+    private static void closeQuietly(Socket client) {
+        try {
+            client.close();
+        } catch (IOException ignored) {
+            // As above.
         }
     }
 
@@ -81,9 +125,7 @@ public final class HttpServer {
         while (!socket.isClosed()) {
             try {
                 Socket client = socket.accept();
-                try {
-                    workers.execute(() -> serve(client));
-                } catch (RejectedExecutionException e) {
+                if (!admit(client)) {
                     refuse(client);
                 }
             } catch (IOException e) {
@@ -93,17 +135,69 @@ public final class HttpServer {
         }
     }
 
+    /** @return false if there are too many clients, or too many from the same address */
+    private boolean admit(Socket client) {
+        synchronized (clients) {
+            int others = 0;
+            for (Socket other : clients) {
+                if (client.getInetAddress().equals(other.getInetAddress())) {
+                    others++;
+                }
+            }
+            if (stopped || others >= MAX_PER_ADDRESS) {
+                return false;
+            }
+            clients.add(client);
+        }
+        try {
+            workers.execute(() -> serve(client));
+            return true;
+        } catch (RejectedExecutionException e) {
+            forget(client);
+            return false;
+        }
+    }
+
+    private void forget(Socket client) {
+        synchronized (clients) {
+            clients.remove(client);
+        }
+    }
+
     /** Says that too many are waiting. Everyone else waits for this, so it's brief. */
-    private static void refuse(Socket client) throws IOException {
-        try (Socket connection = client) {
-            connection.setSoTimeout(REFUSAL_TIMEOUT_MS);
-            write(connection.getOutputStream(),
+    private void refuse(Socket client) {
+        try {
+            write(client.getOutputStream(),
                     Response.error(503, "Too many requests at once. Try again."));
-            connection.shutdownOutput();
-            // Closing with a request still unread could discard the answer.
-            connection.getInputStream().read(new byte[MAX_HEAD_BYTES]);
-        } catch (SocketTimeoutException ignored) {
-            // It sent nothing.
+            client.shutdownOutput();
+            // Closing with a request still unread could discard the answer, so the request
+            // gets a moment to arrive. Meanwhile others can connect.
+            synchronized (clients) {
+                if (!stopped && refused.size() < MAX_REFUSED) {
+                    watchdog.schedule(() -> finishRefusal(client),
+                            REFUSAL_MS, TimeUnit.MILLISECONDS);
+                    refused.add(client);
+                    return;
+                }
+            }
+        } catch (IOException | RejectedExecutionException ignored) {
+            // The client went away, or stop() was called.
+        }
+        closeQuietly(client);
+    }
+
+    private void finishRefusal(Socket client) {
+        try {
+            InputStream in = client.getInputStream();
+            if (in.available() > 0) {
+                in.read(new byte[MAX_HEAD_BYTES]);
+            }
+        } catch (IOException ignored) {
+            // The client went away.
+        }
+        closeQuietly(client);
+        synchronized (clients) {
+            refused.remove(client);
         }
     }
 
@@ -116,11 +210,14 @@ public final class HttpServer {
     }
 
     private void serve(Socket client) {
+        ScheduledFuture<?> deadline = null;
         try (Socket connection = client) {
-            connection.setSoTimeout(READ_TIMEOUT_MS);
+            // Closing it is the only way to stop waiting for a client that doesn't read.
+            deadline = watchdog.schedule(() -> closeQuietly(connection),
+                    connectionTimeoutMs, TimeUnit.MILLISECONDS);
             Response response;
             try {
-                response = api.handle(read(connection.getInputStream()));
+                response = api.handle(read(connection));
             } catch (BadRequest e) {
                 response = Response.error(e.status, e.getMessage());
             } catch (SocketTimeoutException e) {
@@ -130,14 +227,29 @@ public final class HttpServer {
                 response = Response.error(500, "Something went wrong on the phone");
             }
             write(connection.getOutputStream(), response);
-        } catch (IOException ignored) {
-            // The client went away.
+            // Before it's closed, as the client may connect again at once.
+            forget(client);
+        } catch (IOException | RejectedExecutionException ignored) {
+            // The client went away, or stop() was called.
+        } finally {
+            if (deadline != null) {
+                deadline.cancel(false);
+                // Or it would keep the connection in memory for the rest of the minute.
+                watchdog.remove((Runnable) deadline);
+            }
+            forget(client);
         }
     }
 
-    private static Request read(InputStream raw) throws IOException, BadRequest {
+    private static Request read(Socket connection) throws IOException, BadRequest {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REQUEST_TIMEOUT_MS);
-        InputStream in = new BufferedInputStream(raw);
+        InputStream in = new BufferedInputStream(connection.getInputStream());
+        connection.setSoTimeout(FIRST_READ_TIMEOUT_MS);
+        in.mark(1);
+        if (in.read() >= 0) {
+            in.reset();
+        }
+        connection.setSoTimeout(READ_TIMEOUT_MS);
         String[] lines = readHead(in, deadline).split("\r\n");
         // Nothing but blank lines leaves no lines at all.
         String[] start = lines.length == 0 ? lines : lines[0].split(" ");

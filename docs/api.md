@@ -29,7 +29,11 @@ with one of these statuses:
 - 411: the body was sent in chunks, without a `Content-Length`
 - 413 or 431: the body or the headers are too long
 - 500: something went wrong on the phone
-- 503: too many requests at once, so try again
+- 503: too many requests at once, so try again. One address can have 6 open
+
+Tumble answers 408 if nothing arrives within 2 seconds, and closes a connection after a
+minute at most. Both count from when it gets to the connection, so they can take longer
+while it's busy.
 
 ## Status
 
