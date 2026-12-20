@@ -18,6 +18,7 @@ this repository, not in a public issue.
   internet.
 - **The token is trusted with the webhook URL.** Someone who has it can read the URL,
   including a Home Assistant webhook ID, and send events elsewhere. If a token leaks,
-  replace the webhook ID too.
+  replace the webhook ID too. They can also use the phone to find out which other addresses
+  on your network answer, by changing the URL and reading `last_error`.
 - **Old phones no longer get security updates.** Consider blocking the phone's internet
   access at your router; Tumble only needs to reach your webhook.

@@ -2,13 +2,22 @@ package org.intfar.tumble.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeNoException;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.net.BindException;
+import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,6 +33,7 @@ public class HttpServerTest {
 
     private static final class FakeBackend implements Api.Backend {
         final Map<Setting, String> saved = new EnumMap<>(Setting.class);
+        byte[] log = "time\n".getBytes(Text.UTF_8);
         int tests;
         int resets;
 
@@ -64,7 +74,7 @@ public class HttpServerTest {
 
         @Override
         public byte[] log() {
-            return "time\n".getBytes(Text.UTF_8);
+            return log;
         }
 
         @Override
@@ -216,9 +226,129 @@ public class HttpServerTest {
     @Test
     public void silentClientsAreDropped() throws Exception {
         try (Socket silent = new Socket("127.0.0.1", server.port())) {
-            silent.setSoTimeout(15_000);
             assertStatus(200, call("GET", "/status", ""));
-            assertEquals('H', silent.getInputStream().read());
+            long start = System.nanoTime();
+            assertEquals("HTTP/1.1 408", start(silent));
+            long seconds = (System.nanoTime() - start) / 1_000_000_000L;
+            assertTrue("" + seconds, seconds < 4);
+        }
+    }
+
+    /** Connects from another of the addresses a computer has for itself. */
+    private Socket connectFrom(String address) throws IOException {
+        try {
+            return new Socket("127.0.0.1", server.port(), InetAddress.getByName(address), 0);
+        } catch (BindException e) {
+            assumeNoException("macOS has only 127.0.0.1", e);
+            throw e;
+        }
+    }
+
+    @Test
+    public void oneDeviceCannotKeepTheOthersOut() throws Exception {
+        List<Socket> silent = new ArrayList<>();
+        try {
+            for (int i = 0; i < 6; i++) {
+                silent.add(connectFrom("127.0.0.2"));
+            }
+            try (Socket seventh = connectFrom("127.0.0.2")) {
+                assertEquals("HTTP/1.1 503", start(seventh));
+            }
+            long start = System.nanoTime();
+            assertStatus(200, call("GET", "/status", ""));
+            assertTrue(System.nanoTime() - start < 1_000_000_000L);
+        } finally {
+            close(silent);
+        }
+    }
+
+    @Test
+    public void refusingOneDeviceDoesNotDelayOthers() throws Exception {
+        List<Socket> silent = new ArrayList<>();
+        try {
+            for (int i = 0; i < 40; i++) {
+                silent.add(connectFrom("127.0.0.2"));
+            }
+            long start = System.nanoTime();
+            assertStatus(200, call("GET", "/status", ""));
+            assertTrue(System.nanoTime() - start < 1_000_000_000L);
+        } finally {
+            close(silent);
+        }
+    }
+
+    @Test
+    public void oneAtATimeIsNeverTooMany() throws Exception {
+        ExecutorService six = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<?>> all = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                all.add(six.submit(() -> {
+                    for (int j = 0; j < 1_000; j++) {
+                        assertStatus(200, call("GET", "/status", ""));
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> one : all) {
+                one.get();
+            }
+        } finally {
+            six.shutdownNow();
+        }
+    }
+
+    @Test
+    public void stoppingEndsEveryConnection() throws Exception {
+        try (Socket silent = new Socket("127.0.0.1", server.port())) {
+            assertStatus(200, call("GET", "/status", ""));
+            server.stop();
+            assertEnds(silent, 1_000);
+        }
+    }
+
+    @Test
+    public void aClientThatNeverReadsIsDropped() throws Exception {
+        server.stop();
+        backend.log = new byte[50_000_000]; // More than the system holds for it.
+        server = new HttpServer(0, new Api(backend), 1_000);
+        List<Socket> stuck = new ArrayList<>();
+        try {
+            for (int i = 0; i < 6; i++) {
+                Socket socket = new Socket("127.0.0.1", server.port());
+                stuck.add(socket);
+                socket.getOutputStream().write(
+                        ("GET /log HTTP/1.1\r\n" + AUTH + "\r\n").getBytes(Text.UTF_8));
+            }
+            assertStatus(503, call("GET", "/status", ""));
+            Thread.sleep(1_500);
+            assertStatus(200, call("GET", "/status", ""));
+        } finally {
+            close(stuck);
+        }
+    }
+
+    private static void assertEnds(Socket socket, int timeoutMs) throws IOException {
+        socket.setSoTimeout(timeoutMs);
+        try {
+            assertEquals(-1, socket.getInputStream().read());
+        } catch (SocketTimeoutException e) {
+            throw new AssertionError("Still open", e);
+        } catch (SocketException expected) {
+            // Reset, which ends it too.
+        }
+    }
+
+    private static String start(Socket socket) throws IOException {
+        socket.setSoTimeout(15_000);
+        byte[] start = new byte[12];
+        new DataInputStream(socket.getInputStream()).readFully(start);
+        return new String(start, Text.UTF_8);
+    }
+
+    private static void close(List<Socket> sockets) throws IOException {
+        for (Socket socket : sockets) {
+            socket.close();
         }
     }
 
@@ -226,14 +356,12 @@ public class HttpServerTest {
     public void tellsClientsWhenThereAreTooMany() throws Exception {
         List<Socket> silent = new ArrayList<>();
         try {
-            for (int i = 0; i < 12; i++) {
-                silent.add(new Socket("127.0.0.1", server.port()));
+            for (int i = 0; i < 16; i++) {
+                silent.add(connectFrom("127.0.0." + (2 + i / 6)));
             }
             assertStatus(503, call("GET", "/status", ""));
         } finally {
-            for (Socket socket : silent) {
-                socket.close();
-            }
+            close(silent);
         }
         for (int i = 0; i < 100 && !call("GET", "/status", "").contains(" 200 "); i++) {
             Thread.sleep(20);

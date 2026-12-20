@@ -52,6 +52,7 @@
     <string name="host_name">Network name, before .local</string>
     <string name="rest_port">Port</string>
     <string name="rest_token">Token</string>
+    <string name="secret_hidden">Tap to show, copy or replace it</string>
     <string name="not_set">Not set</string>
     <string name="copy">Copy</string>
     <string name="copied">Copied</string>

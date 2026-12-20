@@ -3,10 +3,13 @@ package org.intfar.tumble.ui;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.preference.EditTextPreference;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
@@ -81,7 +84,9 @@ public final class SettingsActivity extends Activity {
                         && !value.equals(((EditTextPreference) preference).getText())) {
                     ((EditTextPreference) preference).setText(value);
                 }
-                if (preference != null && setting.kind() != Setting.Kind.SWITCH) {
+                if (setting.kind() == Setting.Kind.SECRET) {
+                    preference.setSummary(R.string.secret_hidden);
+                } else if (preference != null && setting.kind() != Setting.Kind.SWITCH) {
                     preference.setSummary(value.isEmpty() ? getString(R.string.not_set) : value);
                 }
             }
@@ -111,8 +116,14 @@ public final class SettingsActivity extends Activity {
         private void copy(String token) {
             ClipboardManager clipboard = (ClipboardManager)
                     getActivity().getSystemService(Context.CLIPBOARD_SERVICE);
-            clipboard.setPrimaryClip(
-                    ClipData.newPlainText(getString(R.string.rest_token), token));
+            ClipData clip = ClipData.newPlainText(getString(R.string.rest_token), token);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Keeps it out of the preview Android shows.
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+            }
+            clipboard.setPrimaryClip(clip);
             Toast.makeText(getActivity(), R.string.copied, Toast.LENGTH_SHORT).show();
         }
 
