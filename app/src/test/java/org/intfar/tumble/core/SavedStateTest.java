@@ -21,8 +21,8 @@ public class SavedStateTest {
             Setting.START_SECONDS, 10, Setting.STOP_SECONDS, 10);
     private final Outbox before = new Outbox();
     private final Outbox after = new Outbox();
-    private final Webhook webhookBefore = new Webhook(before, () -> { });
-    private final Webhook webhookAfter = new Webhook(after, () -> { });
+    private final Webhook webhookBefore = new Webhook(before, 60_000, () -> { });
+    private final Webhook webhookAfter = new Webhook(after, 60_000, () -> { });
     private final Monitor monitorBefore = new Monitor(0);
     private final Monitor monitorAfter = new Monitor(1_000);
 

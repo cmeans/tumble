@@ -41,8 +41,11 @@ public class WebhookTest {
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
     private final Outbox outbox = new Outbox(20);
     private final AtomicInteger changes = new AtomicInteger();
-    private final Webhook webhook = new Webhook(outbox, changes::incrementAndGet);
+    private final Webhook webhook = new Webhook(outbox, 1_000, changes::incrementAndGet);
     private volatile int answer = 200;
+    /** Gets a 400 whatever {@link #answer} is. */
+    private volatile String refused = "none";
+    private volatile boolean dripping;
     private volatile Runnable beforeAnswer = () -> { };
     private volatile String connection = "";
     private ServerSocket server;
@@ -85,9 +88,19 @@ public class WebhookTest {
         byte[] body = new byte[length];
         in.readFully(body);
         beforeAnswer.run();
+        int status = new String(body, Text.UTF_8).equals(refused) ? 400 : answer;
         received.add(first[0] + " " + first[1] + " " + type + " "
                 + new String(body, Text.UTF_8));
-        socket.getOutputStream().write(("HTTP/1.1 " + answer + " Test\r\n"
+        for (int i = 0; dripping && i < 100; i++) {
+            socket.getOutputStream().write(i == 0 ? "HTTP/1.1 200 ".getBytes(Text.UTF_8)
+                    : new byte[] {'x'});
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        socket.getOutputStream().write(("HTTP/1.1 " + status + " Test\r\n"
                 + "Location: /elsewhere\r\nConnection: close\r\n"
                 + (answer == 204 ? "" : "Content-Length: 0\r\n") + "\r\n")
                 .getBytes(Text.UTF_8));
@@ -288,6 +301,126 @@ public class WebhookTest {
         assertEquals(request("event 0"), next());
         assertNull(received.poll(300, TimeUnit.MILLISECONDS));
         assertEquals(9, webhook.waiting());
+    }
+
+    @Test
+    public void aRefusedMessageDoesNotHoldUpTheNext() throws Exception {
+        refused = "bad";
+        webhook.setUrl(url());
+        webhook.sendEvent("bad");
+        assertRetries("bad");
+        webhook.sendEvent("done");
+        waitUntilEmpty();
+        assertTrue(received.contains(request("done")));
+        assertEquals(1, webhook.dropped());
+        assertEquals("", webhook.lastError());
+    }
+
+    @Test
+    public void aBusyServerIsNotARefusal() throws Exception {
+        assertBlocksTheNext(429);
+    }
+
+    @Test
+    public void aTimeoutIsNotARefusal() throws Exception {
+        assertBlocksTheNext(408);
+    }
+
+    private void assertBlocksTheNext(int status) throws Exception {
+        answer = status;
+        webhook.setUrl(url());
+        webhook.sendEvent("1");
+        webhook.sendEvent("2");
+        assertRetries("1");
+        assertEquals(2, webhook.waiting());
+    }
+
+    @Test
+    public void aNewUrlGetsWhatTheOldOneRefused() throws Exception {
+        answer = 404;
+        webhook.setUrl(url());
+        webhook.sendEvent("done");
+        assertRetries("done");
+        beforeAnswer = () -> {
+            // The owner corrects it, which also sends a check-in, while this is on its way.
+            beforeAnswer = () -> { };
+            webhook.setUrl(url() + "&new");
+            webhook.sendCheckIn("now");
+        };
+        webhook.sendEvent("2");
+        String request = next();
+        while (!request.contains("&new")) {
+            answer = 200;
+            request = next();
+        }
+        assertTrue(request, request.endsWith(" done"));
+        waitUntilEmpty();
+        assertEquals(0, webhook.dropped());
+    }
+
+    @Test
+    public void refusalsByTheOldServerDoNotCountForTheNewOne() throws Exception {
+        refused = "done";
+        webhook.setUrl(url());
+        webhook.sendEvent("done");
+        assertRetries("done");
+        beforeAnswer = () -> {
+            beforeAnswer = () -> { };
+            webhook.setUrl(url() + "&new");
+            webhook.sendCheckIn("now");
+        };
+        String request = next();
+        while (!request.endsWith(" now")) {
+            request = next();
+        }
+        // The new server has refused it only once, so it must still be waiting.
+        refused = "none";
+        waitUntilEmpty();
+        assertEquals(0, webhook.dropped());
+    }
+
+    @Test
+    public void aBurstDoesNotRepeatEverythingForEachMessage() throws Exception {
+        answer = 404;
+        beforeAnswer = () -> {
+            beforeAnswer = () -> { };
+            for (int i = 0; i < 40; i++) {
+                webhook.sendTest("test " + i);
+            }
+        };
+        webhook.setUrl(url());
+        webhook.sendEvent("1");
+        Thread.sleep(1_000);
+        assertTrue("Got " + received.size(), received.size() < 41 * 10);
+    }
+
+    @Test
+    public void givesUpOnAServerThatAnswersTooSlowly() throws Exception {
+        dripping = true; // It would take 5 seconds, and never pauses for long.
+        webhook.setUrl(url());
+        webhook.sendEvent("1");
+        long start = System.nanoTime();
+        while (webhook.lastError().isEmpty() && System.nanoTime() - start < 10_000_000_000L) {
+            Thread.sleep(10);
+        }
+        assertTrue(System.nanoTime() - start < 4_000_000_000L);
+        assertEquals("The server took too long to answer", webhook.lastError());
+        dripping = false;
+        waitUntilEmpty();
+    }
+
+    @Test
+    public void theOldServersAnswerSaysNothingAboutANewUrl() throws Exception {
+        for (int status : new int[] {200, 500}) {
+            answer = status;
+            beforeAnswer = () -> webhook.setUrl("");
+            webhook.setUrl(url());
+            webhook.sendEvent("1");
+            assertEquals(request("1"), next());
+            Thread.sleep(200); // Long enough to read the answer.
+            assertEquals(0, webhook.lastSuccess());
+            assertEquals("", webhook.lastError());
+        }
     }
 
     @Test

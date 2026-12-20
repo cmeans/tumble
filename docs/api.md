@@ -53,8 +53,8 @@ with status 400 (bad value), 401 (missing or wrong token), 404 or 405.
 - `sensor_ok` is false if the accelerometer has stopped. The state won't change until
   it's back.
 - `webhook.waiting` is how many messages haven't been delivered yet. `webhook.dropped` is
-  how many events were lost since Tumble started because
-  [too many were waiting](#webhook-messages).
+  how many events and tests were lost since Tumble started, because
+  [too many were waiting or the server refused them](#webhook-messages).
 
 ## Settings
 
@@ -110,11 +110,15 @@ The JSON has the same fields as the status, without `threshold_mg`, `uptime_seco
 - `check_in_seconds`: the longest wait until the next message, unless something is wrong
 - `readings`: the values of each shared sensor, by key
 
-Events are retried, in order, until they're delivered. A `check_in` only describes the
-moment, so a newer one replaces any still waiting. Up to 50 messages wait. Beyond that,
-a `check_in` is dropped first, then the oldest `test`, then the oldest event. Nothing is
-kept while `webhook_url` is empty, and emptying it while Tumble is monitoring forgets
-whatever is waiting.
+Events are retried, in order, until they're delivered. If the server refuses one (a 4xx
+answer other than 408 or 429), Tumble goes on to the next and tries the refused one again
+later. Once it was refused twice and the server accepts a later message, it's dropped. If
+the server refuses everything, all of it waits.
+
+A `check_in` only describes the moment, so a newer one replaces any still waiting. Up to
+50 messages wait. Beyond that, a `check_in` is dropped first, then the oldest `test`, then
+the oldest event. Nothing is kept while `webhook_url` is empty, and emptying it while
+Tumble is monitoring forgets whatever is waiting.
 
 If Tumble stops for less than an hour, such as for a restart or an update, it continues
 with the same state and undelivered events and tests. After a longer break it starts

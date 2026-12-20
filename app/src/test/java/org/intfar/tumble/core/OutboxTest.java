@@ -89,6 +89,103 @@ public class OutboxTest {
         assertEquals(Arrays.asList("done"), sent);
     }
 
+    /** Refuses messages that contain "bad". */
+    private void refuseBad(String message) throws IOException {
+        if (message.contains("bad")) {
+            throw new Outbox.RefusedException("The server answered 400");
+        }
+        sent.add(message);
+    }
+
+    private void deliverRefused() throws IOException {
+        try {
+            outbox.deliver(this::refuseBad, () -> { });
+            fail("Should have thrown");
+        } catch (Outbox.RefusedException expected) {
+            // Nothing after it was accepted.
+        }
+    }
+
+    @Test
+    public void aRefusedMessageDoesNotHoldUpTheRest() throws Exception {
+        outbox.addEvent("bad 1");
+        outbox.addTest("bad 2");
+        outbox.addCheckIn("bad 3");
+        outbox.addEvent("done");
+        deliverRefused();
+        assertEquals(Arrays.asList("done"), sent);
+        assertEquals(3, outbox.size());
+        assertEquals(0, outbox.dropped());
+        outbox.addEvent("running");
+        outbox.deliver(this::refuseBad, () -> { });
+        assertEquals(Arrays.asList("done", "running"), sent);
+        assertEquals(0, outbox.size());
+        assertEquals(2, outbox.dropped()); // Check-ins don't count.
+    }
+
+    @Test
+    public void aMessageRefusedOnceGetsAnotherChance() throws Exception {
+        outbox.addEvent("bad");
+        outbox.addCheckIn("now");
+        deliverRefused();
+        deliver(); // The server was only starting.
+        assertEquals(Arrays.asList("now", "bad"), sent);
+        assertEquals(0, outbox.dropped());
+    }
+
+    @Test
+    public void anotherServerGetsTwoTriesToo() throws Exception {
+        outbox.addEvent("bad");
+        deliverRefused();
+        deliverRefused();
+        outbox.forgetRefusals();
+        outbox.addEvent("done");
+        deliverRefused();
+        assertEquals(1, outbox.size());
+        assertEquals(0, outbox.dropped());
+    }
+
+    @Test
+    public void doesNotCountARefusedMessageThatIsGoneAlready() throws Exception {
+        outbox.addEvent("bad");
+        deliverRefused();
+        outbox.addEvent("done");
+        outbox.deliver(message -> {
+            if (message.equals("done")) {
+                outbox.clear();
+            }
+            refuseBad(message);
+        }, () -> { });
+        assertEquals(0, outbox.dropped());
+    }
+
+    @Test
+    public void keepsEverythingWhileAllOfItIsRefused() throws Exception {
+        outbox.addEvent("bad 1");
+        outbox.addEvent("bad 2");
+        deliverRefused();
+        deliverRefused();
+        assertEquals(2, outbox.size());
+        assertEquals(0, outbox.dropped());
+        assertEquals(10_000, outbox.retryDelayMs());
+        deliver();
+        assertEquals(Arrays.asList("bad 1", "bad 2"), sent);
+    }
+
+    @Test
+    public void aRefusedMessageWaitsForALaterOneToBeAccepted() throws Exception {
+        outbox.addEvent("running");
+        outbox.addEvent("bad");
+        deliverRefused();
+        deliverRefused();
+        assertEquals(Arrays.asList("running"), sent);
+        assertEquals(1, outbox.size());
+        outbox.addCheckIn("now");
+        outbox.deliver(this::refuseBad, () -> { });
+        assertEquals(0, outbox.size());
+        assertEquals(1, outbox.dropped());
+    }
+
     private void addEvents(int count) {
         for (int i = 0; i < count; i++) {
             outbox.addEvent("event " + i);
