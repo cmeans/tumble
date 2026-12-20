@@ -10,6 +10,8 @@ import java.util.Map;
 
 /** Battery charge, temperature and whether it's plugged in. */
 public final class BatterySource implements ReadingSource {
+    static final String KEY = "battery";
+
     private final Context context;
 
     public BatterySource(Context context) {
@@ -18,7 +20,7 @@ public final class BatterySource implements ReadingSource {
 
     @Override
     public String key() {
-        return "battery";
+        return KEY;
     }
 
     @Override

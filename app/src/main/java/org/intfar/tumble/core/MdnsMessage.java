@@ -83,28 +83,42 @@ final class MdnsMessage {
             String name = in.name();
             int type = in.number(2);
             in.number(2);
-            in.number(4);
+            int ttl = in.number(4);
             byte[] data = in.bytes(in.number(2));
-            if (type == TYPE_A && data.length == 4 && name.equals(host)) {
+            // Zero means that it's giving the name up.
+            if (type == TYPE_A && data.length == 4 && ttl != 0 && name.equals(host)) {
                 message.addresses.add(new Address(data));
             }
         }
         return message;
     }
 
-    /** Asks whether anyone has a name. */
-    static byte[] query(String host) {
+    /**
+     * Asks whether anyone has a name we want. Saying which address we'd give it marks this
+     * as a probe, which others answer at once.
+     */
+    static byte[] probe(String host, byte[] ipv4) {
         Writer out = new Writer().number(0, 2).number(0, 2);
-        out.number(1, 2).number(0, 2).number(0, 4);
-        return out.name(host).number(TYPE_ANY, 2).number(CLASS_IN, 2).bytes();
+        out.number(1, 2).number(0, 2).number(1, 2).number(0, 2);
+        return out.name(host).number(TYPE_ANY, 2).number(CLASS_IN, 2)
+                .address(host, ipv4, CLASS_IN, TTL_SECONDS).bytes();
     }
 
     /** Tells everyone our address, and that we have no IPv6 one, so nobody waits for it. */
     static byte[] answer(String host, byte[] ipv4) {
+        return answer(host, ipv4, TTL_SECONDS);
+    }
+
+    /** Tells everyone to forget our address, because we're giving the name up. */
+    static byte[] goodbye(String host, byte[] ipv4) {
+        return answer(host, ipv4, 0);
+    }
+
+    private static byte[] answer(String host, byte[] ipv4, int ttl) {
         Writer out = new Writer().number(0, 2).number(RESPONSE, 2);
         out.number(0, 2).number(2, 2).number(0, 4);
-        return out.address(host, ipv4, CLASS_IN | CACHE_FLUSH, TTL_SECONDS)
-                .onlyIpv4(host, CLASS_IN | CACHE_FLUSH, TTL_SECONDS).bytes();
+        return out.address(host, ipv4, CLASS_IN | CACHE_FLUSH, ttl)
+                .onlyIpv4(host, CLASS_IN | CACHE_FLUSH, ttl).bytes();
     }
 
     /** Answers a plain DNS client, which expects its own ID and question back. */

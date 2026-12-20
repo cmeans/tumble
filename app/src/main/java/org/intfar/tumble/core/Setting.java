@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * both go through {@link #normalize}, so they accept exactly the same values.
  *
  * <p>To add one, add it here, give {@link Settings} a getter, and add it to
- * {@code res/xml/settings.xml}.
+ * {@code res/xml/settings.xml}, with a {@code SettingPreference} if it's typed in.
  */
 public enum Setting {
     THRESHOLD_MG("threshold_mg", 25, 2, 2000, Access.REMOTE),
@@ -40,6 +40,8 @@ public enum Setting {
             Pattern.compile("[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?");
     private static final Pattern KEY_LIST = Pattern.compile("([a-z0-9_]+(,[a-z0-9_]+)*)?");
     private static final int MAX_NAME = 40;
+    /** Letters and symbols that look empty: Hangul fillers and the blank Braille pattern. */
+    private static final String BLANKS = "\u115F\u1160\u3164\uFFA0\u2800";
 
     private final String key;
     private final Kind kind;
@@ -99,8 +101,9 @@ public enum Setting {
             case NUMBER:
                 return number(value);
             case NAME:
-                require(!value.isEmpty() && value.length() <= MAX_NAME && printable(value),
+                require(!value.isEmpty() && value.length() <= MAX_NAME && !hasControls(value),
                         "must be 1 to " + MAX_NAME + " characters");
+                require(isVisible(value), "must have a character you can see");
                 return value;
             case HOST:
                 String host = value.toLowerCase(Locale.ROOT);
@@ -143,6 +146,11 @@ public enum Setting {
         String rule = "must look like http://192.168.1.20:8123/api/webhook/your-id";
         try {
             URI uri = new URI(value);
+            String server = uri.getRawAuthority();
+            // Java and older Androids can't connect to these, although some servers have one.
+            require(uri.getHost() != null || server == null
+                    || server.replaceAll("^.*@|:[^:]*$", "").indexOf('_') < 0,
+                    "can't have an underscore in the server's name. Use its IP address");
             boolean web = "http".equalsIgnoreCase(uri.getScheme())
                     || "https".equalsIgnoreCase(uri.getScheme());
             require(web && uri.getHost() != null && uri.getUserInfo() == null
@@ -155,13 +163,35 @@ public enum Setting {
         return value;
     }
 
-    private static boolean printable(String value) {
+    private static boolean hasControls(String value) {
         for (int i = 0; i < value.length(); i++) {
             if (Character.isISOControl(value.charAt(i))) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
+    }
+
+    /** False if every character is a kind of space or has no look of its own. */
+    private static boolean isVisible(String value) {
+        for (int i = 0; i < value.length(); i += Character.charCount(value.codePointAt(i))) {
+            int character = value.codePointAt(i);
+            switch (Character.getType(character)) {
+                case Character.SPACE_SEPARATOR:
+                case Character.LINE_SEPARATOR:
+                case Character.PARAGRAPH_SEPARATOR:
+                case Character.FORMAT:
+                case Character.SURROGATE:
+                case Character.NON_SPACING_MARK:
+                case Character.ENCLOSING_MARK:
+                    break;
+                default:
+                    if (BLANKS.indexOf(character) < 0) {
+                        return true;
+                    }
+            }
+        }
+        return false;
     }
 
     private void require(boolean ok, String rule) throws InvalidSettingException {
@@ -171,6 +201,6 @@ public enum Setting {
     }
 
     private InvalidSettingException refuse(String rule) {
-        return new InvalidSettingException(key + " " + rule);
+        return new InvalidSettingException(this, rule);
     }
 }

@@ -8,6 +8,7 @@ import java.util.Collections;
 
 /** Wi-Fi signal strength. */
 public final class WifiSource implements ReadingSource {
+    static final String KEY = "wifi_signal";
     /** What Android reports when it isn't connected. */
     private static final int NO_SIGNAL = -127;
 
@@ -20,7 +21,7 @@ public final class WifiSource implements ReadingSource {
 
     @Override
     public String key() {
-        return "wifi_signal";
+        return KEY;
     }
 
     @Override

@@ -197,6 +197,8 @@ public class HttpServerTest {
     @Test
     public void refusesMalformedAndOversizedRequests() throws Exception {
         assertStatus(400, send("hello\r\n\r\n"));
+        assertStatus(400, send("\r\n\r\n"));
+        assertStatus(400, send(" \r\n\r\n"));
         assertStatus(400, send("GET /status HTTP/1.1\r\nno colon\r\n\r\n"));
         assertStatus(400, send("GET /status HTTP/1.1\r\n"));
         assertStatus(400, send("PUT /settings HTTP/1.1\r\nContent-Length: -1\r\n\r\n"));

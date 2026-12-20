@@ -92,7 +92,7 @@ public final class SettingsActivity extends Activity {
             try {
                 store.save(setting, setting.normalize(value));
             } catch (InvalidSettingException e) {
-                Toast.makeText(getActivity(), e.getMessage(), Toast.LENGTH_LONG).show();
+                throw new IllegalArgumentException(e); // SettingPreference has checked it.
             }
             return false;
         }

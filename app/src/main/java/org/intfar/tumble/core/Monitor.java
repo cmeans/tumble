@@ -79,7 +79,10 @@ public final class Monitor {
         return detector.since();
     }
 
-    /** Levels from about the last minute, oldest first. Forgotten once the sensor stops. */
+    /**
+     * Levels from about the last minute, oldest first. Forgotten once the sensor has been
+     * stopped for {@link ActivityDetector#MAX_GAP_MS}.
+     */
     public synchronized List<Double> recentLevels() {
         return new ArrayList<>(recent);
     }

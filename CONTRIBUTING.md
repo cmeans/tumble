@@ -47,7 +47,7 @@ or that could reveal who is home or what they're saying, needs an issue first.
 1. Add it to `Setting`, with its default and limits. Use `PHONE_ONLY` if it affects who
    can reach the phone or what it shares.
 2. Give `Settings` a getter.
-3. Add it to `res/xml/settings.xml`, and to `docs/api.md` if it's remote.
+3. Add it to `res/xml/settings.xml`, with a `SettingPreference` if it's typed in, and to `docs/api.md` if it's remote.
 
 ## Ground rules
 

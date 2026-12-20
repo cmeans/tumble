@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
         meter = (LevelMeterView) findViewById(R.id.meter);
         findViewById(R.id.calibrate).setOnClickListener(view -> calibrate());
         findViewById(R.id.test).setOnClickListener(view -> sendTest());
-        findViewById(R.id.reset).setOnClickListener(view -> reset());
+        findViewById(R.id.reset).setOnClickListener(view -> confirmReset());
         if (TumbleService.isWanted(this)) {
             TumbleService.start(this);
         }
@@ -209,6 +209,14 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, configured ? R.string.test_sent : R.string.webhook_not_set,
                     Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void confirmReset() {
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.reset_confirm)
+                .setPositiveButton(R.string.reset, (dialog, which) -> reset())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void reset() {

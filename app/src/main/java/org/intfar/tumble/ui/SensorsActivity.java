@@ -48,7 +48,9 @@ public final class SensorsActivity extends Activity {
     private CheckBox row(ReadingSource source) {
         CheckBox box = new CheckBox(this);
         box.setText(getString(R.string.sensor_row, source.label(), source.key()));
-        box.setChecked(shared.contains(source.key()));
+        boolean always = SensorHub.isAlwaysShared(source.key());
+        box.setChecked(always || shared.contains(source.key()));
+        box.setEnabled(!always);
         box.setOnCheckedChangeListener((view, checked) -> {
             if (checked) {
                 shared.add(source.key());
